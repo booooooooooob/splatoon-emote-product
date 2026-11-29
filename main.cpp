@@ -9,8 +9,8 @@
 #include <cstring>
 
 WUPS_PLUGIN_NAME("Splatoon L Emote");
-WUPS_PLUGIN_DESCRIPTION("Minus opens a motion list. Hold L to play the selected motion.");
-WUPS_PLUGIN_VERSION("v0.3");
+WUPS_PLUGIN_DESCRIPTION("TV button: motion list (hold L to play). Minus button: call list (A sends the call).");
+WUPS_PLUGIN_VERSION("v0.4");
 WUPS_PLUGIN_AUTHOR("-");
 WUPS_PLUGIN_LICENSE("MIT");
 
@@ -73,6 +73,22 @@ constexpr Preset kPresets[] = {
 };
 constexpr int kPresetCount = static_cast<int>(sizeof(kPresets) / sizeof(kPresets[0]));
 
+// Calls that are sent as a normal button press (the game itself then plays the voice/motion, so
+// other players see it too).  Rename them once you know what each button does in the game.
+struct Call {
+    uint32_t    mask; // VPAD button that is "pressed" for the game
+    const char *ja;
+    const char *en;
+};
+
+constexpr Call kCalls[] = {
+        {VPAD_BUTTON_UP,    "十字キー上", "DpadUp"},
+        {VPAD_BUTTON_DOWN,  "十字キー下", "DpadDown"},
+        {VPAD_BUTTON_LEFT,  "十字キー左", "DpadLeft"},
+        {VPAD_BUTTON_RIGHT, "十字キー右", "DpadRight"},
+};
+constexpr int kCallCount = static_cast<int>(sizeof(kCalls) / sizeof(kCalls[0]));
+
 // true : show the Japanese names.  false : show the plain ASCII names (use this if Japanese is garbled).
 constexpr bool kUseJapanese = true;
 // false : show only the selected entry on one line.  true : show the whole list (needs multi-line text support).
@@ -87,7 +103,10 @@ bool gValid    = false;
 bool gEmoting  = false;
 
 int  gSelected = 0;     // index into kPresets
-bool gMenuOpen = false;
+int  gCallSel  = 0;     // index into kCalls
+int  gMenu     = 0;     // 0 = closed, 1 = motion list (TV button), 2 = call list (Minus button)
+int  gInjectFrames = 0;
+uint32_t gInjectMask = 0;
 
 bool gNotifyOk      = false;
 bool gOverlayExists = false;
@@ -172,41 +191,68 @@ const char *presetName(int index) {
     return kUseJapanese ? kPresets[index].ja : kPresets[index].en;
 }
 
-// Minus opens/closes the menu. While it is open, D-pad up/down moves the cursor.
+const char *callName(int index) {
+    return kUseJapanese ? kCalls[index].ja : kCalls[index].en;
+}
+
+// TV button: motion list.  Minus button: call list.  Up/down moves the cursor.
+// In the call list, A sends the selected call (as a short button press).
 void handleMenuInput(uint32_t trigger) {
-    if (trigger & VPAD_BUTTON_MINUS) {
-        gMenuOpen = !gMenuOpen;
+    if (trigger & VPAD_BUTTON_TV) {
+        gMenu = (gMenu == 1) ? 0 : 1;
     }
-    if (!gMenuOpen) {
+    if (trigger & VPAD_BUTTON_MINUS) {
+        gMenu = (gMenu == 2) ? 0 : 2;
+    }
+    if (gMenu == 0) {
         return;
     }
+    int &sel        = (gMenu == 1) ? gSelected : gCallSel;
+    const int count = (gMenu == 1) ? kPresetCount : kCallCount;
     if (trigger & VPAD_BUTTON_UP) {
-        gSelected = (gSelected + kPresetCount - 1) % kPresetCount;
+        sel = (sel + count - 1) % count;
     }
     if (trigger & VPAD_BUTTON_DOWN) {
-        gSelected = (gSelected + 1) % kPresetCount;
+        sel = (sel + 1) % count;
+    }
+    if (gMenu == 2 && (trigger & VPAD_BUTTON_A)) {
+        gInjectMask   = kCalls[gCallSel].mask;
+        gInjectFrames = 4;
+        gMenu         = 0;
+    }
+}
+
+void itemText(int index, char *out, size_t size) {
+    if (gMenu == 1) {
+        snprintf(out, size, "%s (ID %d)", presetName(index), kPresets[index].id);
+    } else {
+        snprintf(out, size, "%s", callName(index));
     }
 }
 
 void buildText(char *text, size_t size) {
-    const Preset &cur = kPresets[gSelected];
+    const int count = (gMenu == 1) ? kPresetCount : kCallCount;
+    const int sel   = (gMenu == 1) ? gSelected : gCallSel;
+    const char *tag = (gMenu == 1) ? "MOTION" : "CALL";
+    char item[160];
     if (!kListView) {
-        snprintf(text, size, "[MENU %d/%d] %s (ID %d)", gSelected + 1, kPresetCount, presetName(gSelected), cur.id);
+        itemText(sel, item, sizeof(item));
+        snprintf(text, size, "[%s %d/%d] %s%s", tag, sel + 1, count, item, gMenu == 2 ? "   (A: send)" : "");
     } else {
-        int len = snprintf(text, size, "[MENU] UP/DOWN: select  L: play  -: close");
-        for (int i = 0; i < kPresetCount && len > 0 && static_cast<size_t>(len) < size; ++i) {
-            len += snprintf(text + len, size - static_cast<size_t>(len), "\n%s %s (ID %d)",
-                            i == gSelected ? ">" : " ", presetName(i), kPresets[i].id);
+        int len = snprintf(text, size, "[%s] UP/DOWN: select  %s", tag, gMenu == 2 ? "A: send" : "L: play");
+        for (int i = 0; i < count && len > 0 && static_cast<size_t>(len) < size; ++i) {
+            itemText(i, item, sizeof(item));
+            len += snprintf(text + len, size - static_cast<size_t>(len), "\n%s %s", i == sel ? ">" : " ", item);
         }
     }
 }
 
-// The overlay only exists while the menu is open.
+// The overlay only exists while a menu is open.
 void updateOverlay() {
     if (!gNotifyOk) {
         return;
     }
-    if (!gMenuOpen) {
+    if (gMenu == 0) {
         if (gOverlayExists) {
             NotificationModule_FinishDynamicNotification(gOverlay, 0.0f);
             gOverlayExists = false;
@@ -250,13 +296,26 @@ void update(uint32_t hold, uint32_t trigger) {
     }
 }
 
+// Buttons that must not reach the game for a given menu state.
+uint32_t hiddenButtons(int menu) {
+    uint32_t mask = VPAD_BUTTON_TV | VPAD_BUTTON_MINUS;
+    if (menu != 0) {
+        mask |= VPAD_BUTTON_UP | VPAD_BUTTON_DOWN;
+    }
+    if (menu == 2) {
+        mask |= VPAD_BUTTON_A;
+    }
+    return mask;
+}
+
 } // namespace
 
 ON_APPLICATION_START() {
     gChecked       = false;
     gValid         = false;
     gEmoting       = false;
-    gMenuOpen      = false;
+    gMenu          = 0;
+    gInjectFrames  = 0;
     gOverlayExists = false;
     gLastText[0]   = '\0';
     gNotifyOk      = static_cast<int>(NotificationModule_InitLibrary()) == 0;
@@ -280,17 +339,28 @@ DECL_FUNCTION(int32_t, VPADRead, VPADChan chan, VPADStatus *buffers, uint32_t co
         *outError = error;
     }
     if (result > 0 && error == VPAD_READ_SUCCESS && buffers) {
+        const int menuBefore = gMenu;
         update(static_cast<uint32_t>(buffers[0].hold), static_cast<uint32_t>(buffers[0].trigger));
         if (gValid) {
-            // Minus is always hidden from the game; D-pad up/down only while the menu is open.
-            uint32_t mask = VPAD_BUTTON_MINUS;
-            if (gMenuOpen) {
-                mask |= VPAD_BUTTON_UP | VPAD_BUTTON_DOWN;
-            }
+            const uint32_t mask = hiddenButtons(menuBefore) | hiddenButtons(gMenu);
             for (int32_t i = 0; i < result; ++i) {
                 buffers[i].hold    = static_cast<VPADButtons>(buffers[i].hold & ~mask);
                 buffers[i].trigger = static_cast<VPADButtons>(buffers[i].trigger & ~mask);
                 buffers[i].release = static_cast<VPADButtons>(buffers[i].release & ~mask);
+            }
+            // Send the chosen call as a short, normal button press: press, hold, hold, release.
+            if (gInjectFrames > 0) {
+                for (int32_t i = 0; i < result; ++i) {
+                    if (gInjectFrames > 1) {
+                        buffers[i].hold = static_cast<VPADButtons>(buffers[i].hold | gInjectMask);
+                        if (gInjectFrames == 4) {
+                            buffers[i].trigger = static_cast<VPADButtons>(buffers[i].trigger | gInjectMask);
+                        }
+                    } else {
+                        buffers[i].release = static_cast<VPADButtons>(buffers[i].release | gInjectMask);
+                    }
+                }
+                --gInjectFrames;
             }
         }
     }
