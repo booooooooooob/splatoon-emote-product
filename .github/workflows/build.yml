@@ -1,4 +1,4 @@
-name: Build Wii U Aroma Plugin
+name: Build Aroma WUPS Plugin (.wps)
 
 on:
   push:
@@ -16,17 +16,37 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Setup devkitPro & wut
+      - name: Install devkitPro & wut
         run: |
-          # 使用する devkitPro / wut インストール手順（Dockerイメージやpacman等）に合わせて調整
-          echo "Configure devkitPPC and wut environment here"
+          set -e
+          sudo apt-get update
+          sudo apt-get install -y wget bzip2 make
 
-      - name: Build plugin (.wps)
+          wget -q https://apt.devkitpro.org/install-devkitpro-pacman -O /tmp/install-devkitpro-pacman
+          chmod +x /tmp/install-devkitpro-pacman
+          sudo /tmp/install-devkitpro-pacman
+
+          sudo dkp-pacman -Syu --noconfirm wiiu-dev
+
+          echo "DEVKITPRO=/opt/devkitpro" >> "$GITHUB_ENV"
+          echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> "$GITHUB_ENV"
+          echo "WUT_ROOT=/opt/devkitpro/wut" >> "$GITHUB_ENV"
+
+      - name: Build .wps
+        env:
+          DEVKITPRO: /opt/devkitpro
+          DEVKITPPC: /opt/devkitpro/devkitPPC
+          WUT_ROOT: /opt/devkitpro/wut
         run: |
-          make -j$(nproc)
+          set -e
+          export PATH="$DEVKITPPC/bin:$WUT_ROOT/bin:$PATH"
+          ls -la "$WUT_ROOT/share/wut.mk"
+          make -j"$(nproc)"
+          ls -la *.wps || true
 
-      - name: Upload plugin artifact
+      - name: Upload .wps Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: wiiu-aroma-plugin
+          name: aroma-plugin-wps
           path: "*.wps"
+          if-no-files-found: error
