@@ -18,7 +18,7 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Inspect devkitPro container and try build
+      - name: Build .wps inside devkitPro container
         run: |
           set -euo pipefail
           docker run --rm \
@@ -31,11 +31,15 @@ jobs:
               export DEVKITPPC=/opt/devkitpro/devkitPPC
               export PATH="$DEVKITPPC/bin:$PATH"
 
-              echo "--- /opt/devkitpro contents ---"
-              ls -la /opt/devkitpro || true
-              echo "--- powerpc compiler check ---"
-              which powerpc-eabi-gcc || find /opt/devkitpro -name "*gcc*" 2>/dev/null || true
+              make -j"$(nproc)"
 
-              make -j"$(nproc)" || true
+              echo "--- generated files ---"
+              find . -maxdepth 3 -not -path "*/.*"
             '
-          ls -la *.wps || true
+
+      - name: Upload .wps Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aroma-plugin-wps
+          path: "*.wps"
+          if-no-files-found: error
