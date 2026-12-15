@@ -18,7 +18,7 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Build wut and libwups then plugin inside devkitPPC container
+      - name: Build wut, libwups, and plugin inside devkitPPC container
         run: |
           set -euo pipefail
           docker run --rm \
@@ -41,4 +41,19 @@ jobs:
 
               cd /workspace
               make -j"$(nproc)"
+
+              echo "--- workspace files after make ---"
+              ls -la /workspace
+              find /workspace -maxdepth 3 -not -path "*/.*"
             '
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-outputs
+          path: |
+            *.wps
+            *.elf
+            build/*.wps
+            build/*.elf
+          if-no-files-found: warn
