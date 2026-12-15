@@ -1,40 +1,15 @@
-name: Build Aroma WUPS Plugin (.wps)
-
-on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
-  workflow_dispatch:
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Check workspace files
+      - name: Check built files
         run: |
           ls -la
-          ls -la include || echo "include dir not found"
+          find . -maxdepth 3 -not -path "*/.*"
 
-      - name: Build .wps inside devkitPro container
-        run: |
-          set -euo pipefail
-          docker run --rm \
-            -v "${{ github.workspace }}:/workspace" \
-            -w /workspace \
-            devkitpro/devkitppc:latest \
-            bash -lc '
-              set -euo pipefail
-              export DEVKITPRO=/opt/devkitpro
-              export DEVKITPPC=/opt/devkitpro/devkitPPC
-              export PATH="$DEVKITPPC/bin:$PATH"
-
-              make -j"$(nproc)"
-            '
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-outputs
+          path: |
+            *.wps
+            *.elf
+            build/*.wps
+            build/*.elf
+          if-no-files-found: ignore
