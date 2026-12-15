@@ -1,7 +1,6 @@
 #include <cmath>
 #include <cstdint>
 #include <wups.h>
-#include <wups/function_hook.h>
 
 extern volatile bool g_lButtonHeld;
 
