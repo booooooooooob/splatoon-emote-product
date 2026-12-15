@@ -24,10 +24,15 @@ jobs:
             -w /workspace \
             devkitpro/devkitppc:latest \
             bash -lc '
+              set -euo pipefail
               export DEVKITPRO=/opt/devkitpro
               export DEVKITPPC=/opt/devkitpro/devkitPPC
               export WUT_ROOT=/opt/devkitpro/wut
               export PATH="$DEVKITPPC/bin:$WUT_ROOT/bin:$PATH"
+
+              dkp-pacman -Sy --noconfirm wut
+              ls -la "$WUT_ROOT/share/wut.mk"
+
               make -j"$(nproc)"
             '
           ls -la *.wps || true
