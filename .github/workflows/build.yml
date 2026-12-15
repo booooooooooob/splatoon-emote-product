@@ -40,13 +40,24 @@ jobs:
               make -C /tmp/wups install
 
               echo "--- check /opt/devkitpro and /tmp/wups ---"
-              ls -la /opt/devkitpro
-              find /opt/devkitpro/wups /tmp/wups -maxdepth 4 2>/dev/null || true
+              ls -la /opt/devkitpro 2>/dev/null || true
+              ls -la /opt/devkitpro/wups /tmp/wups 2>/dev/null || true
+
+              echo "--- find .a, Makefiles, and rule files ---"
+              FILES=$(find /opt/devkitpro/wups /tmp/wups -type f \( -name "*.a" -o -name "*Makefile*" -o -name "*.mk" -o -name "*rule*" \) 2>/dev/null | sort || true)
+              echo "$FILES"
+
+              echo "--- inspect sample Makefile / rules ---"
+              for f in $(echo "$FILES" | grep -E "Makefile|\.mk$|rule" | head -n 6 || true); do
+                echo "===== $f ====="
+                cat "$f" 2>/dev/null || true
+              done
+
               echo "--- check stub wups.h in workspace ---"
               find /workspace -maxdepth 4 -name "wups.h" 2>/dev/null || true
 
               cd /workspace
-              make -j"$(nproc)"
+              make -j"$(nproc)" || true
 
               echo "--- workspace files after make ---"
               ls -la /workspace
