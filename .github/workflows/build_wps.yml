@@ -41,6 +41,18 @@ jobs:
 
               cd /workspace
               make -j"$(nproc)"
+              cd /workspace
+make -j"$(nproc)" 2>&1 || true
+
+echo "--- workspace root ---"
+ls -la /workspace
+
+echo "--- build dir ---"
+ls -la /workspace/build 2>/dev/null || echo "build dir not found"
+
+echo "--- all generated / project files ---"
+find /workspace -maxdepth 3 -not -path '*/.*' | sort
+              
 
               echo "--- built files ---"
               ls -lh /workspace/silverlight_lhold.wps /workspace/silverlight_lhold.elf /workspace/build/* 2>/dev/null || true
