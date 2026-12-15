@@ -18,12 +18,12 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Build .wps inside devkitPro container
+      - name: Build wut and libwups then plugin inside devkitPPC container
         run: |
           set -euo pipefail
           docker run --rm \
             -v "${{ github.workspace }}:/workspace" \
-            -w /workspace \
+            -w /tmp/build_env \
             devkitpro/devkitppc:latest \
             bash -lc '
               set -euo pipefail
@@ -31,19 +31,14 @@ jobs:
               export DEVKITPPC=/opt/devkitpro/devkitPPC
               export PATH="$DEVKITPPC/bin:$PATH"
 
+              git clone --depth=1 https://github.com/devkitPro/wut.git /tmp/wut
+              make -C /tmp/wut -j"$(nproc)"
+              make -C /tmp/wut install
+
+              git clone --depth=1 https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/wups
+              make -C /tmp/wups -j"$(nproc)"
+              make -C /tmp/wups install || true
+
+              cd /workspace
               make -j"$(nproc)"
-
-              echo "--- generated files ---"
-              find . -maxdepth 3 -not -path "*/.*"
             '
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-outputs
-          path: |
-            *.wps
-            *.elf
-            build/*.wps
-            build/*.elf
-          if-no-files-found: ignore
