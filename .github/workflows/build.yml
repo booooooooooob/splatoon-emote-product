@@ -1,59 +1,7 @@
-name: Build Aroma WUPS Plugin (.wps)
-
-on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
-  workflow_dispatch:
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Build wut, libwups, and plugin inside devkitPPC container
-        run: |
-          set -euo pipefail
-          docker run --rm \
-            -v "${{ github.workspace }}:/workspace" \
-            -w /tmp/build_env \
-            devkitpro/devkitppc:latest \
-            bash -lc '
-              set -euo pipefail
-              export DEVKITPRO=/opt/devkitpro
-              export DEVKITPPC=/opt/devkitpro/devkitPPC
-              export PATH="$DEVKITPPC/bin:$PATH"
-
-              git clone --depth=1 https://github.com/devkitPro/wut.git /tmp/wut
-              make -C /tmp/wut -j"$(nproc)"
-              make -C /tmp/wut install
-
               git clone --depth=1 https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/wups
               make -C /tmp/wups -j"$(nproc)"
-              make -C /tmp/wups install || true
+              make -C /tmp/wups install
 
-              cd /workspace
-              make -j"$(nproc)"
-
-              echo "--- workspace files after make ---"
-              ls -la /workspace
-              find /workspace -maxdepth 3 -not -path "*/.*"
-            '
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-outputs
-          path: |
-            *.wps
-            *.elf
-            build/*.wps
-            build/*.elf
-          if-no-files-found: warn
+              echo "--- check /opt/devkitpro and /tmp/wups ---"
+              ls -la /opt/devkitpro
+              find /opt/devkitpro /tmp/wups -maxdepth 3 2>/dev/null || true
