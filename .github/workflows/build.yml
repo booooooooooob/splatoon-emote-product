@@ -30,10 +30,29 @@ jobs:
               export WUT_ROOT=/opt/devkitpro/wut
               export PATH="$DEVKITPPC/bin:$WUT_ROOT/bin:$PATH"
 
+              PACMAN_CONF="/opt/devkitpro/pacman/etc/pacman.conf"
+              if [ ! -f "$PACMAN_CONF" ]; then
+                PACMAN_CONF="/etc/pacman.conf"
+              fi
+              echo "Using pacman conf: $PACMAN_CONF"
+
+              python3 - <<PY
+path = "${PACMAN_CONF}"
+with open(path, "r", encoding="utf-8", errors="ignore") as f:
+    text = f.read()
+
+xfer = "XferCommand = /usr/bin/curl -fsSL -A \"Mozilla/5.0\" %u -o %o"
+if "#XferCommand" in text:
+    text = text.replace("#XferCommand = /usr/bin/curl -L -C - -f -o %o %u", xfer)
+    text = text.replace("#XferCommand = /usr/bin/wget --passive-ftp -c -O %o %u", xfer)
+if "XferCommand =" not in text:
+    text = text.replace("[options]", "[options]\n" + xfer, 1)
+
+with open(path, "w", encoding="utf-8") as f:
+    f.write(text)
+PY
+
               dkp-pacman -Sy --noconfirm wut
-              echo "--- wut files ---"
-              pacman -Ql wut | head -n 40
-              echo "--- find *.mk ---"
               find /opt/devkitpro -maxdepth 4 -name "*.mk"
 
               make -j"$(nproc)"
