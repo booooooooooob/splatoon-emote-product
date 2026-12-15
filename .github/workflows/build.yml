@@ -31,7 +31,10 @@ jobs:
               export PATH="$DEVKITPPC/bin:$WUT_ROOT/bin:$PATH"
 
               dkp-pacman -Sy --noconfirm wut
-              ls -la "$WUT_ROOT/share/wut.mk"
+              echo "--- wut files ---"
+              pacman -Ql wut | head -n 40
+              echo "--- find *.mk ---"
+              find /opt/devkitpro -maxdepth 4 -name "*.mk"
 
               make -j"$(nproc)"
             '
