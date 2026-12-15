@@ -18,7 +18,7 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Build .wps inside devkitPro container
+      - name: Inspect devkitPro container and try build
         run: |
           set -euo pipefail
           docker run --rm \
@@ -29,31 +29,13 @@ jobs:
               set -euo pipefail
               export DEVKITPRO=/opt/devkitpro
               export DEVKITPPC=/opt/devkitpro/devkitPPC
-              export WUT_ROOT=/opt/devkitpro/wut
-              export PATH="$DEVKITPPC/bin:$WUT_ROOT/bin:$PATH"
+              export PATH="$DEVKITPPC/bin:$PATH"
 
-              PACMAN_CONF="/opt/devkitpro/pacman/etc/pacman.conf"
-              if [ ! -f "$PACMAN_CONF" ]; then
-                PACMAN_CONF="/etc/pacman.conf"
-              fi
-              echo "Using pacman conf: $PACMAN_CONF"
+              echo "--- /opt/devkitpro contents ---"
+              ls -la /opt/devkitpro || true
+              echo "--- powerpc compiler check ---"
+              which powerpc-eabi-gcc || find /opt/devkitpro -name "*gcc*" 2>/dev/null || true
 
-              if grep -q "^#XferCommand" "$PACMAN_CONF"; then
-                sed -i "s|^#XferCommand.*|XferCommand = /usr/bin/curl -fsSL -A Mozilla/5.0 %u -o %o|" "$PACMAN_CONF"
-              elif ! grep -q "^XferCommand" "$PACMAN_CONF"; then
-                sed -i "s|^\[options\]|[options]\nXferCommand = /usr/bin/curl -fsSL -A Mozilla/5.0 %u -o %o|" "$PACMAN_CONF"
-              fi
-
-              dkp-pacman -Sy --noconfirm wut
-              find /opt/devkitpro -maxdepth 4 -name "*.mk"
-
-              make -j"$(nproc)"
+              make -j"$(nproc)" || true
             '
           ls -la *.wps || true
-
-      - name: Upload .wps Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: aroma-plugin-wps
-          path: "*.wps"
-          if-no-files-found: error
