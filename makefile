@@ -1,6 +1,10 @@
 DEVKITPPC ?= /opt/devkitpro/devkitPPC
 PREFIX    := $(DEVKITPPC)/bin/powerpc-eabi-
 
+WUPS_ROOT ?= /opt/devkitpro/wups
+WUPS_INC  := $(WUPS_ROOT)/include
+WUPS_LIB  := $(WUPS_ROOT)/lib
+
 CC        := $(PREFIX)gcc
 CXX       := $(PREFIX)g++
 OBJCOPY   := $(PREFIX)objcopy
@@ -13,9 +17,10 @@ INC_DIR   := include
 SRCS      := $(wildcard $(SRC_DIR)/*.cpp) $(wildcard $(SRC_DIR)/*.c)
 OBJS      := $(patsubst $(SRC_DIR)/%,$(BUILD_DIR)/%.o,$(SRCS))
 
-CFLAGS    := -O2 -Wall -Wextra -I$(INC_DIR)
+CFLAGS    := -O2 -Wall -Wextra -I$(INC_DIR) -I$(WUPS_INC)
 CXXFLAGS  := $(CFLAGS) -std=gnu++17
-LDFLAGS   := -nostdlib
+LDFLAGS   := -nostdlib -L$(WUPS_LIB)
+LDLIBS    := -lwups
 
 .PHONY: all clean
 
@@ -30,8 +35,9 @@ $(BUILD_DIR)/%.c.o: $(SRC_DIR)/%.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(TARGET).elf: $(OBJS)
-	$(CXX) $(LDFLAGS) $(OBJS) -o $@
+	$(CXX) $(LDFLAGS) $(OBJS) $(LDLIBS) -o $@
 
+# WUPS 0.9.1 の仕様・配布ツールに合わせて .wps 生成コマンドを調整してください
 $(TARGET).wps: $(TARGET).elf
 	cp $< $@
 
