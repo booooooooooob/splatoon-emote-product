@@ -1,45 +1,71 @@
-DEVKITPPC ?= /opt/devkitpro/devkitPPC
-PREFIX    := $(DEVKITPPC)/bin/powerpc-eabi-
+name: Build Aroma WUPS Plugin (.wps)
 
-WUPS_ROOT ?= /opt/devkitpro/wups
-WUPS_INC  := $(WUPS_ROOT)/include
-WUPS_LIB  := $(WUPS_ROOT)/lib
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
 
-CC        := $(PREFIX)gcc
-CXX       := $(PREFIX)g++
-OBJCOPY   := $(PREFIX)objcopy
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-TARGET    := silverlight_lhold
-BUILD_DIR := build
-SRC_DIR   := src
-INC_DIR   := include
+      - name: Build wut, libwups, and plugin inside devkitPPC container
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /tmp/build_env \
+            devkitpro/devkitppc:latest \
+            bash -lc '
+              set -euo pipefail
+              export DEVKITPRO=/opt/devkitpro
+              export DEVKITPPC=/opt/devkitpro/devkitPPC
+              export PATH="$DEVKITPPC/bin:$PATH"
 
-SRCS      := $(wildcard $(SRC_DIR)/*.cpp) $(wildcard $(SRC_DIR)/*.c)
-OBJS      := $(patsubst $(SRC_DIR)/%,$(BUILD_DIR)/%.o,$(SRCS))
+              git clone --depth=1 https://github.com/devkitPro/wut.git /tmp/wut
+              make -C /tmp/wut -j"$(nproc)"
+              make -C /tmp/wut install
 
-CFLAGS    := -O2 -Wall -Wextra -I$(INC_DIR) -I$(WUPS_INC)
-CXXFLAGS  := $(CFLAGS) -std=gnu++17
-LDFLAGS   := -nostdlib -L$(WUPS_LIB)
-LDLIBS    := -lwups
+              git clone --depth=1 https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/wups
+              make -C /tmp/wups -j"$(nproc)"
+              make -C /tmp/wups install
 
-.PHONY: all clean
+              echo "--- find .a, Makefiles, and rule files ---"
+              find /opt/devkitpro/wups /tmp/wups -type f \( -name "*.a" -o -name "*Makefile*" -o -name "*.mk" -o -name "*rule*" \) | sort
 
-all: $(TARGET).wps
+              echo "--- inspect sample Makefile / rules ---"
+              for f in $(find /opt/devkitpro/wups /tmp/wups -type f \( -name "*Makefile*" -o -name "*.mk" -o -name "*rule*" \) | sort | head -n 6); do
+                echo "===== $f ====="
+                cat "$f"
+              done
 
-$(BUILD_DIR)/%.cpp.o: $(SRC_DIR)/%.cpp
-	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+              echo "--- check stub wups.h in workspace ---"
+              find /workspace -maxdepth 4 -name "wups.h" 2>/dev/null || true
 
-$(BUILD_DIR)/%.c.o: $(SRC_DIR)/%.c
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -c $< -o $@
+              cd /workspace
+              make -j"$(nproc)"
 
-$(TARGET).elf: $(OBJS)
-	$(CXX) $(LDFLAGS) $(OBJS) $(LDLIBS) -o $@
+              echo "--- workspace files after make ---"
+              ls -la /workspace
+              find /workspace -maxdepth 3 -not -path "*/.*"
+            '
 
-# WUPS 0.9.1 の仕様・配布ツールに合わせて .wps 生成コマンドを調整してください
-$(TARGET).wps: $(TARGET).elf
-	cp $< $@
-
-clean:
-	rm -rf $(BUILD_DIR) $(TARGET).elf $(TARGET).wps
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-outputs
+          path: |
+            *.wps
+            *.elf
+            build/*.wps
+            build/*.elf
+          if-no-files-found: warn
