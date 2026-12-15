@@ -39,27 +39,9 @@ jobs:
               make -C /tmp/wups -j"$(nproc)"
               make -C /tmp/wups install
 
-              echo "===== /opt/devkitpro/wups/share/wups_rules ====="
-              cat /opt/devkitpro/wups/share/wups_rules
-
               echo "===== /tmp/wups/plugins/example_plugin_cpp/Makefile ====="
               cat /tmp/wups/plugins/example_plugin_cpp/Makefile
 
-              cd /workspace
-              make -j"$(nproc)"
-
-              echo "--- workspace files after make ---"
-              ls -la /workspace
-              find /workspace -maxdepth 3 -not -path "*/.*"
+              echo "===== /opt/devkitpro/wups/share/wups_rules (top 90 lines) ====="
+              head -n 90 /opt/devkitpro/wups/share/wups_rules
             '
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-outputs
-          path: |
-            *.wps
-            *.elf
-            build/*.wps
-            build/*.elf
-          if-no-files-found: warn
