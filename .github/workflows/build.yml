@@ -41,7 +41,9 @@ jobs:
 
               echo "--- check /opt/devkitpro and /tmp/wups ---"
               ls -la /opt/devkitpro
-              find /opt/devkitpro /tmp/wups -maxdepth 3 2>/dev/null || true
+              find /opt/devkitpro/wups /tmp/wups -maxdepth 4 2>/dev/null || true
+              echo "--- check stub wups.h in workspace ---"
+              find /workspace -maxdepth 4 -name "wups.h" 2>/dev/null || true
 
               cd /workspace
               make -j"$(nproc)"
