@@ -1,7 +1,41 @@
-      - name: Check built files
+name: Build Aroma WUPS Plugin (.wps)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build .wps inside devkitPro container
         run: |
-          ls -la
-          find . -maxdepth 3 -not -path "*/.*"
+          set -euo pipefail
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            devkitpro/devkitppc:latest \
+            bash -lc '
+              set -euo pipefail
+              export DEVKITPRO=/opt/devkitpro
+              export DEVKITPPC=/opt/devkitpro/devkitPPC
+              export PATH="$DEVKITPPC/bin:$PATH"
+
+              make -j"$(nproc)"
+
+              echo "--- generated files ---"
+              find . -maxdepth 3 -not -path "*/.*"
+            '
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
