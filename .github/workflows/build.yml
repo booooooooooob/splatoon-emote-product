@@ -18,6 +18,11 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Check workspace files
+        run: |
+          ls -la
+          ls -la include || echo "include dir not found"
+
       - name: Build .wps inside devkitPro container
         run: |
           set -euo pipefail
@@ -32,14 +37,4 @@ jobs:
               export PATH="$DEVKITPPC/bin:$PATH"
 
               make -j"$(nproc)"
-
-              echo "--- generated files ---"
-              find . -maxdepth 3 -not -path "*/.*"
             '
-
-      - name: Upload .wps Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: aroma-plugin-wps
-          path: "*.wps"
-          if-no-files-found: error
