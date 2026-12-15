@@ -2,12 +2,12 @@
 #include <cstdint>
 #include <wups.h>
 
-WUPS_PLUGIN_NAME("L_aimbot");
+WUPS_PLUGIN_NAME("Tim_LAim");
 WUPS_PLUGIN_VERSION("0.1.0");
 WUPS_PLUGIN_AUTHOR("User");
 WUPS_PLUGIN_LICENSE("GPLv3");
 
-extern volatile bool g_lButtonHeld;
+volatile bool g_lButtonHeld = false;
 
 static float SanitizeRatio(float value) {
     if (!std::isfinite(value)) {
@@ -34,11 +34,10 @@ DECL_FUNCTION(void, Hook_FcnE4Dec, void *ctx, float ratio) {
     real_Hook_FcnE4Dec(ctx, outRatio);
 }
 
-// 実際の wups-0.9.1 ヘッダにある初期化／フック登録マクロ名・引数に合わせて調整してください
 INITIALIZE_PLUGIN() {
-    // 例: フック登録マクロをここで呼び出す
+    // wups.h の定義に合わせて、Hook_FcnE4Dec と対象アドレス・関数を登録する
 }
 
 DEINITIALIZE_PLUGIN() {
-    // 例: フック解除や後片付けを行う
+    // 必要に応じて後片付けを行う
 }
