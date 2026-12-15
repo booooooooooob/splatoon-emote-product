@@ -16,33 +16,20 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install devkitPro & wut
+      - name: Build .wps inside devkitPro container
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y wget curl bzip2 make
-
-          wget --server-response -U "Mozilla/5.0" -O /tmp/install-devkitpro-pacman https://apt.devkitpro.org/install-devkitpro-pacman
-          head -n 5 /tmp/install-devkitpro-pacman
-          chmod +x /tmp/install-devkitpro-pacman
-          sudo /tmp/install-devkitpro-pacman
-
-          sudo dkp-pacman -Syu --noconfirm wiiu-dev
-
-          echo "DEVKITPRO=/opt/devkitpro" >> "$GITHUB_ENV"
-          echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> "$GITHUB_ENV"
-          echo "WUT_ROOT=/opt/devkitpro/wut" >> "$GITHUB_ENV"
-
-      - name: Build .wps
-        env:
-          DEVKITPRO: /opt/devkitpro
-          DEVKITPPC: /opt/devkitpro/devkitPPC
-          WUT_ROOT: /opt/devkitpro/wut
-        run: |
-          set -euo pipefail
-          export PATH="$DEVKITPPC/bin:$WUT_ROOT/bin:$PATH"
-          ls -la "$WUT_ROOT/share/wut.mk"
-          make -j"$(nproc)"
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            devkitpro/devkitppc:latest \
+            bash -lc '
+              export DEVKITPRO=/opt/devkitpro
+              export DEVKITPPC=/opt/devkitpro/devkitPPC
+              export WUT_ROOT=/opt/devkitpro/wut
+              export PATH="$DEVKITPPC/bin:$WUT_ROOT/bin:$PATH"
+              make -j"$(nproc)"
+            '
           ls -la *.wps || true
 
       - name: Upload .wps Artifact
