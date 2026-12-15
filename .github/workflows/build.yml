@@ -18,11 +18,12 @@ jobs:
 
       - name: Install devkitPro & wut
         run: |
-          set -e
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget bzip2 make
+          sudo apt-get install -y wget curl bzip2 make
 
-          wget -q https://apt.devkitpro.org/install-devkitpro-pacman -O /tmp/install-devkitpro-pacman
+          echo "Downloading install-devkitpro-pacman..."
+          wget --server-response -O /tmp/install-devkitpro-pacman https://apt.devkitpro.org/install-devkitpro-pacman
           chmod +x /tmp/install-devkitpro-pacman
           sudo /tmp/install-devkitpro-pacman
 
@@ -38,7 +39,7 @@ jobs:
           DEVKITPPC: /opt/devkitpro/devkitPPC
           WUT_ROOT: /opt/devkitpro/wut
         run: |
-          set -e
+          set -euo pipefail
           export PATH="$DEVKITPPC/bin:$WUT_ROOT/bin:$PATH"
           ls -la "$WUT_ROOT/share/wut.mk"
           make -j"$(nproc)"
