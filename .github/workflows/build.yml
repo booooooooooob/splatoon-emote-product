@@ -22,8 +22,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y wget curl bzip2 make
 
-          echo "Downloading install-devkitpro-pacman..."
-          wget --server-response -O /tmp/install-devkitpro-pacman https://apt.devkitpro.org/install-devkitpro-pacman
+          wget --server-response -U "Mozilla/5.0" -O /tmp/install-devkitpro-pacman https://apt.devkitpro.org/install-devkitpro-pacman
+          head -n 5 /tmp/install-devkitpro-pacman
           chmod +x /tmp/install-devkitpro-pacman
           sudo /tmp/install-devkitpro-pacman
 
