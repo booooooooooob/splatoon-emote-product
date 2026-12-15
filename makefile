@@ -1,82 +1,39 @@
-ifeq ($(strip $(DEVKITPRO)),)
-$(error "Please set DEVKITPRO in your environment. export DEVKITPRO=/opt/devkitpro")
-endif
+DEVKITPPC ?= /opt/devkitpro/devkitPPC
+PREFIX    := $(DEVKITPPC)/bin/powerpc-eabi-
 
-include $(DEVKITPRO)/wut/share/wut.mk
+CC        := $(PREFIX)gcc
+CXX       := $(PREFIX)g++
+OBJCOPY   := $(PREFIX)objcopy
 
-export TARGET      := $(notdir $(CURDIR))
-export BUILD       := build
-export SOURCES     := src
-export DATA        := data
+TARGET    := silverlight_lhold
+BUILD_DIR := build
+SRC_DIR   := src
+INC_DIR   := include
 
-export INCLUDES    := include $(BUILD)
+SRCS      := $(wildcard $(SRC_DIR)/*.cpp) $(wildcard $(SRC_DIR)/*.c)
+OBJS      := $(patsubst $(SRC_DIR)/%,$(BUILD_DIR)/%.o,$(SRCS))
 
-export LIBDIRS     := $(WUT_ROOT)/lib
-export LIBS        := -lwups -lwut -lm
+CFLAGS    := -O2 -Wall -Wextra -I$(INC_DIR)
+CXXFLAGS  := $(CFLAGS) -std=gnu++17
+LDFLAGS   := -nostdlib
 
-# WUPS プラグイン (.wps) を生成するためのフラグ（環境に合わせて調整）
-export WUPS_FLAGS  := -Wl,--wrap=VPADRead
+.PHONY: all clean
 
-# コンパイルフラグ
-export CFLAGS      := -O2 -Wall -Wextra $(WUT_CFLAGS)
-export CXXFLAGS    := $(CFLAGS) -std=gnu++17 $(WUT_CXXFLAGS)
-export ASFLAGS     := $(WUT_ASFLAGS)
-export LDFLAGS     := $(WUT_LDFLAGS) $(WUPS_FLAGS)
+all: $(TARGET).wps
 
-ifneq ($(BUILD),$(notdir $(CURDIR)))
+$(BUILD_DIR)/%.cpp.o: $(SRC_DIR)/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-export OUTPUT      := $(CURDIR)/$(TARGET)
-export VPATH       := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
-                      $(foreach dir,$(DATA),$(CURDIR)/$(dir))
+$(BUILD_DIR)/%.c.o: $(SRC_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
 
-CFILES      := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
-CPPFILES    := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
-SFILES      := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
+$(TARGET).elf: $(OBJS)
+	$(CXX) $(LDFLAGS) $(OBJS) -o $@
 
-export OFILES_BIN  := $(addsuffix .bin,$(notdir $(wildcard $(DATA)/*)))
-export OFILES_SRC  := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
-export OFILES      := $(OFILES_SRC) $(OFILES_BIN)
-
-.PHONY: all clean wps
-
-all: wps
-
-wps: $(OUTPUT).wps
-
-$(OUTPUT).wps: $(OUTPUT).elf
-	@echo "Packaging WUPS plugin -> $@"
-	@wups-elf2wps $< $@ 2>/dev/null || cp $< $@
-
-$(OUTPUT).elf: $(OFILES)
-	@$(CXX) $(LDFLAGS) $(OFILES) $(LIBDIRS) $(LIBS) -o $@
+$(TARGET).wps: $(TARGET).elf
+	cp $< $@
 
 clean:
-	@echo "Cleaning $(BUILD)..."
-	@rm -rf $(BUILD) $(OUTPUT).elf $(OUTPUT).wps
-
-else
-
-$(OFILES_SRC):
-	@$(MAKE) -f $(CURDIR)/Makefile $(BUILD)/$@
-
-$(BUILD)/%.o: %.cpp
-	@mkdir -p $(dir $@)
-	@echo "CXX $<"
-	@$(CXX) $(CXXFLAGS) -I$(CURDIR)/include -I$(CURDIR)/$(BUILD) -c $< -o $@
-
-$(BUILD)/%.o: %.c
-	@mkdir -p $(dir $@)
-	@echo "CC $<"
-	@$(CC) $(CFLAGS) -I$(CURDIR)/include -I$(CURDIR)/$(BUILD) -c $< -o $@
-
-$(BUILD)/%.o: %.s
-	@mkdir -p $(dir $@)
-	@echo "AS $<"
-	@$(CC) $(ASFLAGS) -c $< -o $@
-
-$(BUILD)/%.bin: %
-	@mkdir -p $(dir $@)
-	@echo "BIN $<"
-	@$(OBJCOPY) -I binary -O elf32-powerpc -B powerpc:common $< $@
-
-endif
+	rm -rf $(BUILD_DIR) $(TARGET).elf $(TARGET).wps
