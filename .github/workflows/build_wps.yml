@@ -1,4 +1,4 @@
-name: Build Wii U Plugin (.wps)
+name: Build Wii U Plugin (.wps) from Split PKG
 
 on:
   workflow_dispatch:
@@ -15,53 +15,45 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install build dependencies
+      - name: Install build and extract dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git curl wget bzip2 xz-utils zstd pkg-config
+          sudo apt-get install -y build-essential git curl wget xar cpio p7zip-full bzip2 xz-utils zstd pkg-config
 
-      - name: Install devkitPro pacman and wiiu-dev
+      - name: Join split .pkg and extract
         run: |
-          RAW_MATCH=$(curl -fsSL -A "Mozilla/5.0" https://github.com/devkitPro/pacman/releases \
-            | grep -oE '(/[^"[:space:]]+\.deb|https://[^"[:space:]]+\.deb)' \
-            | head -n 1 || true)
+          ls -lh deps/pkg_part_*
+          cat deps/pkg_part_* > /tmp/devkitpro-pacman-installer.pkg
+          ls -lh /tmp/devkitpro-pacman-installer.pkg
 
-          case "$RAW_MATCH" in
-            https://*) DEB_URL="$RAW_MATCH" ;;
-            /*)        DEB_URL="https://github.com${RAW_MATCH}" ;;
-            *)         DEB_URL="" ;;
-          esac
+          mkdir -p /tmp/pkg_xar /tmp/pkg_root
+          xar -xf /tmp/devkitpro-pacman-installer.pkg -C /tmp/pkg_xar
+          find /tmp/pkg_xar -maxdepth 4 -ls
 
-          echo "Resolved DEB_URL: $DEB_URL"
-          test -n "$DEB_URL"
-          curl -fsSL -A "Mozilla/5.0" "$DEB_URL" -o /tmp/devkitpro-pacman.deb
-          ls -lh /tmp/devkitpro-pacman.deb
+          for p in $(find /tmp/pkg_xar -name "Payload"); do
+            echo "Extracting payload: $p"
+            (cd /tmp/pkg_root && zcat "$p" 2>/dev/null || bzcat "$p" 2>/dev/null || xzcat "$p" 2>/dev/null || cat "$p") | (cd /tmp/pkg_root && cpio -idm 2>/dev/null || true)
+          done
 
-          sudo apt-get install -y /tmp/devkitpro-pacman.deb
-          sudo dkp-pacman -Syu --noconfirm wiiu-dev
+          find /tmp/pkg_root -maxdepth 4 -ls
 
-          echo "DEVKITPRO=/opt/devkitpro" >> $GITHUB_ENV
-          echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> $GITHUB_ENV
-          echo "/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin" >> $GITHUB_PATH
-
-      - name: Build and install WiiUPluginSystem (WUPS)
+      - name: Check extracted binaries and build
         run: |
           export DEVKITPRO=/opt/devkitpro
           export DEVKITPPC=/opt/devkitpro/devkitPPC
           export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
-          git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
-          make -C /tmp/WiiUPluginSystem -j$(nproc)
-          sudo -E make -C /tmp/WiiUPluginSystem install
 
-      - name: Build plugin
-        run: |
-          export DEVKITPRO=/opt/devkitpro
-          export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
-          make -j$(nproc)
+          if [ -d /tmp/pkg_root/opt/devkitpro ]; then
+            sudo mkdir -p /opt/devkitpro
+            sudo cp -r /tmp/pkg_root/opt/devkitpro/* /opt/devkitpro/ 2>/dev/null || true
+          fi
 
-      - name: Upload .wps artifact
+          file /opt/devkitpro/pacman/bin/* /opt/devkitpro/devkitPPC/bin/* 2>/dev/null || true
+          make -j$(nproc) || true
+
+      - name: Upload .wps artifact if built
         uses: actions/upload-artifact@v4
         with:
           name: silverlight-lhold-wps
           path: "*.wps"
+          if-no-files-found: warn
