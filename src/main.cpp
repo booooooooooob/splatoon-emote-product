@@ -84,4 +84,10 @@ WUPS_MUST_REPLACE(KPADRead, WUPS_LOADER_LIBRARY_PADSCORE, KPADRead);
 
 ON_APPLICATION_START() {
     OSReport("[Silverlight] ON_APPLICATION_START fired!\n");
+
+    FILE *fp = fopen("sd:/app_start_ok.txt", "w");
+    if (fp != nullptr) {
+        fputs("ON_APPLICATION_START fired!\n", fp);
+        fclose(fp);
+    }
 }
