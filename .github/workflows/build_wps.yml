@@ -20,10 +20,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential git curl wget unzip p7zip-full bzip2 xz-utils zstd pkg-config
 
-      - name: Setup devkitPro and devkitPPC
+      - name: Setup devkitPro and devkitPPC from split archive
         run: |
           set -e
-          sudo mkdir -p /opt/devkitpro /tmp/devkitppc_dl
+          sudo mkdir -p /opt/devkitpro
           echo "DEVKITPRO=/opt/devkitpro" >> $GITHUB_ENV
           echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> $GITHUB_ENV
           echo "/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin" >> $GITHUB_PATH
@@ -32,71 +32,22 @@ jobs:
           export DEVKITPPC=/opt/devkitpro/devkitPPC
           export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
 
-          # 1. 分割された devkitppc アーカイブが deps/ にある場合は結合して展開
           if ls deps/devkitppc_part_* >/dev/null 2>&1; then
-            echo "Joining split devkitPPC archive from deps/devkitppc_part_*"
-            cat deps/devkitppc_part_* > /tmp/devkitppc.archive
-            ls -lh /tmp/devkitppc.archive
-          fi
+            echo "Joining split archive from deps/devkitppc_part_*"
+            ls -lh deps/devkitppc_part_*
+            cat deps/devkitppc_part_* > /tmp/devkitppc.pkg.tar.zst
+            ls -lh /tmp/devkitppc.pkg.tar.zst
+            file /tmp/devkitppc.pkg.tar.zst || true
 
-          # 2. まだ無ければ、GitHub リリースページやタグ一覧から Linux 向け devkitPPC を探索
-          if [ ! -f /tmp/devkitppc.archive ] && [ ! -f "$DEVKITPPC/base_rules" ]; then
-            for repo_url in \
-              "https://github.com/devkitPro/buildscripts/releases" \
-              "https://github.com/devkitPro/buildscripts/tags"
-            do
-              HTML=$(curl -fsSL -A "Mozilla/5.0" "$repo_url" || true)
-              CANDIDATE=$(printf '%s\n' "$HTML" \
-                | grep -oE '(/[^"[:space:]]+|https://[^"[:space:]]+)' \
-                | grep -iE 'devkitppc' \
-                | grep -iE 'linux|x86_64|amd64' \
-                | grep -E '\.(tar\.(xz|bz2|zst|gz)|7z|zip)$' \
-                | head -n 1 || true)
-
-              if [ -z "$CANDIDATE" ]; then
-                for tag in $(printf '%s\n' "$HTML" | grep -oE '/releases/tag/[^"/?#[:space:]]+' | sed 's#.*/##' | head -n 8 || true); do
-                  ASSETS=$(curl -fsSL -A "Mozilla/5.0" "https://github.com/devkitPro/buildscripts/releases/expanded_assets/${tag}" || true)
-                  CANDIDATE=$(printf '%s\n' "$ASSETS" \
-                    | grep -oE '(/[^"[:space:]]+|https://[^"[:space:]]+)' \
-                    | grep -iE 'devkitppc' \
-                    | grep -iE 'linux|x86_64|amd64' \
-                    | grep -E '\.(tar\.(xz|bz2|zst|gz)|7z|zip)$' \
-                    | head -n 1 || true)
-                  if [ -n "$CANDIDATE" ]; then
-                    break
-                  fi
-                done
-              fi
-
-              if [ -n "$CANDIDATE" ]; then
-                case "$CANDIDATE" in
-                  /*) CANDIDATE="https://github.com${CANDIDATE}" ;;
-                esac
-                echo "Downloading devkitPPC from: $CANDIDATE"
-                curl -fsSL -A "Mozilla/5.0" "$CANDIDATE" -o /tmp/devkitppc.archive || true
-                if [ -s /tmp/devkitppc.archive ]; then
-                  break
-                fi
-              fi
-            done
-          fi
-
-          # 3. アーカイブがあれば展開
-          if [ -s /tmp/devkitppc.archive ]; then
-            ls -lh /tmp/devkitppc.archive
-            file /tmp/devkitppc.archive || true
-            sudo tar -xJf /tmp/devkitppc.archive -C /opt/devkitpro 2>/dev/null \
-              || sudo tar -xjf /tmp/devkitppc.archive -C /opt/devkitpro 2>/dev/null \
-              || sudo tar --zstd -xf /tmp/devkitppc.archive -C /opt/devkitpro 2>/dev/null \
-              || sudo tar -xzf /tmp/devkitppc.archive -C /opt/devkitpro 2>/dev/null \
-              || sudo 7z x /tmp/devkitppc.archive -o/opt/devkitpro -y >/dev/null 2>&1 \
-              || sudo unzip -q /tmp/devkitppc.archive -d /opt/devkitpro 2>/dev/null \
+            sudo tar --zstd -xf /tmp/devkitppc.pkg.tar.zst -C /opt/devkitpro 2>/dev/null \
+              || sudo tar -xJf /tmp/devkitppc.pkg.tar.zst -C /opt/devkitpro 2>/dev/null \
+              || sudo tar -xzf /tmp/devkitppc.pkg.tar.zst -C /opt/devkitpro 2>/dev/null \
               || true
           fi
 
-          # 4. base_rules の場所を探して $DEVKITPPC に揃える
           if [ ! -f "$DEVKITPPC/base_rules" ]; then
             FOUND_RULES=$(find /opt/devkitpro -name "base_rules" 2>/dev/null | head -n 1 || true)
+            echo "Found base_rules at: $FOUND_RULES"
             if [ -n "$FOUND_RULES" ]; then
               SRC_DIR=$(dirname "$FOUND_RULES")
               sudo mkdir -p "$DEVKITPPC"
@@ -105,8 +56,8 @@ jobs:
           fi
 
           if [ ! -f "$DEVKITPPC/base_rules" ]; then
-            echo "ERROR: Could not obtain Linux devkitPPC (base_rules not found)."
-            echo "Put a Linux x86_64 devkitPPC archive split into 20MB parts as deps/devkitppc_part_*"
+            echo "ERROR: base_rules not found in /opt/devkitpro."
+            find /opt/devkitpro -maxdepth 4 2>/dev/null || true
             exit 1
           fi
 
