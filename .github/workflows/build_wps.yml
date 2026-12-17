@@ -23,30 +23,22 @@ jobs:
         run: |
           set -e
           DKP_DIR="${{ github.workspace }}/.devkitpro"
-          mkdir -p "$DKP_DIR/wut" "/tmp/wups-src" "/tmp/wut-dl"
+          mkdir -p "$DKP_DIR" "/tmp/wut-src" "/tmp/wups-src"
 
-          echo "--- download & extract wut ---"
-          curl -sSL https://api.github.com/repos/devkitPro/wut/releases/latest \
-            | grep -oE '"browser_download_url": *"[^"]+"' \
-            | cut -d'"' -f4 | head -n 5
+          echo "--- clone wut ---"
+          git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut-src
+          ls -la /tmp/wut-src
+          find /tmp/wut-src -name "wut_rules*" 2>/dev/null || true
 
-          WUT_URL=$(curl -sSL https://api.github.com/repos/devkitPro/wut/releases/latest \
-            | grep -oE '"browser_download_url": *"[^"]+\.(tar\.(gz|bz2|xz)|zip|7z)"' \
-            | cut -d'"' -f4 | head -n 1)
+          echo "--- check powerpc-eabi-gcc ---"
+          command -v powerpc-eabi-gcc || echo "no powerpc-eabi-gcc"
 
-          echo "WUT_URL=$WUT_URL"
-          if [ -n "$WUT_URL" ]; then
-            curl -sSL "$WUT_URL" -o /tmp/wut-dl/wut_archive
-            case "$WUT_URL" in
-              *.tar.xz) tar -xJf /tmp/wut-dl/wut_archive -C "$DKP_DIR/wut" --strip-components=1 || tar -xJf /tmp/wut-dl/wut_archive -C "$DKP_DIR/wut" ;;
-              *.tar.bz2) tar -xjf /tmp/wut-dl/wut_archive -C "$DKP_DIR/wut" --strip-components=1 || tar -xjf /tmp/wut-dl/wut_archive -C "$DKP_DIR/wut" ;;
-              *.tar.gz) tar -xzf /tmp/wut-dl/wut_archive -C "$DKP_DIR/wut" --strip-components=1 || tar -xzf /tmp/wut-dl/wut_archive -C "$DKP_DIR/wut" ;;
-              *.zip) unzip -q /tmp/wut-dl/wut_archive -d "$DKP_DIR/wut" ;;
-            esac
-          fi
+          echo "--- try build & install wut ---"
+          make -C /tmp/wut-src -j"$(nproc)" || true
+          make -C /tmp/wut-src install "DEVKITPRO=$DKP_DIR" || true
 
-          echo "--- check wut_rules ---"
-          find "$DKP_DIR" -name "wut_rules" 2>/dev/null || true
+          echo "--- check wut_rules in DKP_DIR ---"
+          find "$DKP_DIR" -name "wut_rules*" 2>/dev/null || true
 
           echo "--- build & install WUPS ---"
           git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/wups-src
