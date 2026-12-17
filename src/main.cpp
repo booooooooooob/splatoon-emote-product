@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <wups.h>
@@ -19,6 +20,13 @@ DECL_FUNCTION(int32_t, VPADRead, VPADChan chan, VPADStatus *buffers, uint32_t co
 
     if (!s_testedOnce) {
         s_testedOnce = true;
+
+        FILE *fp = fopen("sd:/vpad_hook_ok.txt", "w");
+        if (fp != nullptr) {
+            fputs("VPADRead hooked!\n", fp);
+            fclose(fp);
+        }
+
         static const uint8_t rumblePattern[] = { 0xFF, 0xFF, 0xFF, 0x00 };
         VPADControlMotor(VPAD_CHAN_0, rumblePattern, sizeof(rumblePattern));
     }
