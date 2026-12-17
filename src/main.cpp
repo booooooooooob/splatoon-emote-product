@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <wups.h>
 #include <vpad/input.h>
+#include <padscore/kpad.h>
 #include <coreinit/debug.h>
 
 WUPS_PLUGIN_NAME("Silverlight L Hold");
@@ -59,4 +60,13 @@ DECL_FUNCTION(int32_t, VPADRead, VPADChan chan, VPADStatus *buffers, uint32_t co
     return res;
 }
 
-WUPS_MUST_REPLACE(VPADRead, WUPS_LOADER_LIBRARY_VPAD, VPADRead);
+DECL_FUNCTION(int32_t, KPADRead, KPADChan chan, KPADStatus *data, uint32_t size, KPADError *error) {
+    static bool s_kpadTestedOnce = false;
+    int32_t res = real_KPADRead(chan, data, size, error);
+
+    if (!s_kpadTestedOnce) {
+        s_kpadTestedOnce = true;
+
+        FILE *fp = fopen("sd:/kpad_hook_ok.txt", "w");
+        if (fp != nullptr) {
+            fputs("
