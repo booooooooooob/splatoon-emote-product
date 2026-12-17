@@ -19,8 +19,15 @@ jobs:
           DEVKITPPC: /opt/devkitpro/devkitPPC
           PATH: /opt/devkitpro/devkitPPC/bin:/opt/devkitpro/tools/bin:${{ env.PATH }}
         run: |
-          echo "--- notif search ---"
-          find /opt/devkitpro -iname "*notif*" 2>/dev/null || true
-          echo "--- make check ---"
-          command -v make || (sudo apt-get update && sudo apt-get install -y make)
+          echo "--- env check ---"
+          id
+          command -v apt-get || true
+          command -v pacman || true
+          ls -la /opt/devkitpro || true
+          echo "--- install make ---"
+          if command -v make >/dev/null 2>&1; then
+            echo "make already installed"
+          elif command -v apt-get >/dev/null 2>&1; then
+            apt-get update && apt-get install -y make
+          fi
           make
