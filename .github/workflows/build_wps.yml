@@ -15,7 +15,7 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Inspect buildscripts toolchain settings
+      - name: Inspect README, config.sh.sample, and newlib patch
         shell: bash
         run: |
           set -e
@@ -23,9 +23,14 @@ jobs:
           git clone --recursive https://github.com/devkitPro/buildscripts.git /tmp/buildscripts
           cd /tmp/buildscripts
 
-          echo "=== Files in /tmp/buildscripts ==="
-          find . -maxdepth 3 -not -path '*/.*'
+          echo "=== START README.TXT ==="
+          cat ./README.TXT || true
+          echo "=== END README.TXT ==="
 
-          echo "=== START select_toolchain.sh ==="
-          nl -ba ./select_toolchain.sh
-          echo "=== END select_toolchain.sh ==="
+          echo "=== START config.sh.sample ==="
+          cat ./config.sh.sample || true
+          echo "=== END config.sh.sample ==="
+
+          echo "=== START newlib-4.6.0.20260123-4.patch (first 120 lines) ==="
+          head -n 120 ./patches/newlib-4.6.0.20260123-4.patch || true
+          echo "=== END newlib-4.6.0.20260123-4.patch ==="
