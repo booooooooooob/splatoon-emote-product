@@ -23,39 +23,39 @@ jobs:
         run: |
           set -e
           DKP_DIR="${{ github.workspace }}/.devkitpro"
-          PPC_DIR="$DKP_DIR/devkitPPC"
-          mkdir -p "$PPC_DIR" "$DKP_DIR/wut" "/tmp/wut-src" "/tmp/wups-src" "/tmp/ppc-dl"
+          mkdir -p "$DKP_DIR" "/tmp/dkp-dl" "/tmp/wups-src"
 
-          echo "--- fetch devkitPPC release assets ---"
-          curl -sSL https://api.github.com/repos/devkitPro/devkitPPC/releases/latest \
-            | grep -oE '"browser_download_url": *"[^"]+"' \
-            | cut -d'"' -f4 || true
+          echo "--- probe devkitpro repo ---"
+          REPO_BASE=""
+          for base in "https://packages.devkitpro.org/devkitpro" "https://pacman.devkitpro.org/devkitpro"; do
+            if curl -sSfL "$base/devkitpro.db" -o /tmp/dkp-dl/devkitpro.db 2>/dev/null; then
+              REPO_BASE="$base"
+              break
+            fi
+          done
+          echo "REPO_BASE=$REPO_BASE"
 
-          PPC_URL=$(curl -sSL https://api.github.com/repos/devkitPro/devkitPPC/releases/latest \
-            | grep -oE '"browser_download_url": *"[^"]+"' \
-            | cut -d'"' -f4 \
-            | grep -iE 'linux|x86_64|tar\.' \
-            | head -n 1 || true)
+          if [ -n "$REPO_BASE" ]; then
+            tar -xf /tmp/dkp-dl/devkitpro.db -C /tmp/dkp-dl 2>/dev/null || true
+            find /tmp/dkp-dl -maxdepth 3 -iname "*devkitppc*" -o -iname "*wut*" 2>/dev/null || true
 
-          echo "PPC_URL=$PPC_URL"
-          if [ -n "$PPC_URL" ]; then
-            curl -sSL "$PPC_URL" -o /tmp/ppc-dl/ppc_archive
-            case "$PPC_URL" in
-              *.tar.xz) tar -xJf /tmp/ppc-dl/ppc_archive -C "$PPC_DIR" --strip-components=1 || tar -xJf /tmp/ppc-dl/ppc_archive -C "$PPC_DIR" ;;
-              *.tar.bz2) tar -xjf /tmp/ppc-dl/ppc_archive -C "$PPC_DIR" --strip-components=1 || tar -xjf /tmp/ppc-dl/ppc_archive -C "$PPC_DIR" ;;
-              *.tar.gz) tar -xzf /tmp/ppc-dl/ppc_archive -C "$PPC_DIR" --strip-components=1 || tar -xzf /tmp/ppc-dl/ppc_archive -C "$PPC_DIR" ;;
-              *.zip) unzip -q /tmp/ppc-dl/ppc_archive -d "$PPC_DIR" ;;
-            esac
+            PPC_PKG=$(find /tmp/dkp-dl -iname "devkitppc-*" -name "desc" -exec grep -A1 -x "%FILENAME%" {} + 2>/dev/null | grep -v -- "--" | grep -v "%FILENAME%" | head -n 1 || true)
+            WUT_PKG=$(find /tmp/dkp-dl -iname "wut-*" -name "desc" -exec grep -A1 -x "%FILENAME%" {} + 2>/dev/null | grep -v -- "--" | grep -v "%FILENAME%" | head -n 1 || true)
+            echo "PPC_PKG=$PPC_PKG"
+            echo "WUT_PKG=$WUT_PKG"
+
+            if [ -n "$PPC_PKG" ]; then
+              curl -sSfL "$REPO_BASE/$PPC_PKG" -o /tmp/dkp-dl/ppc.pkg
+              tar --zstd -xf /tmp/dkp-dl/ppc.pkg -C "$DKP_DIR" 2>/dev/null || tar -xf /tmp/dkp-dl/ppc.pkg -C "$DKP_DIR"
+            fi
+            if [ -n "$WUT_PKG" ]; then
+              curl -sSfL "$REPO_BASE/$WUT_PKG" -o /tmp/dkp-dl/wut.pkg
+              tar --zstd -xf /tmp/dkp-dl/wut.pkg -C "$DKP_DIR" 2>/dev/null || tar -xf /tmp/dkp-dl/wut.pkg -C "$DKP_DIR"
+            fi
           fi
 
-          echo "--- check base_rules & powerpc-eabi-gcc ---"
-          find "$PPC_DIR" -name "base_rules" 2>/dev/null || true
-          command -v powerpc-eabi-gcc || find "$PPC_DIR" -name "powerpc-eabi-gcc" 2>/dev/null || true
-
-          echo "--- build & install wut ---"
-          git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut-src
-          make -C /tmp/wut-src -j"$(nproc)"
-          make -C /tmp/wut-src install "DEVKITPRO=$DKP_DIR"
+          echo "--- check rules & compiler ---"
+          find "$DKP_DIR" \( -name "base_rules" -o -name "wut_rules" -o -name "powerpc-eabi-gcc" \) 2>/dev/null || true
 
           echo "--- build & install WUPS ---"
           git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/wups-src
