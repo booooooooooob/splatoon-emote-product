@@ -73,7 +73,12 @@ jobs:
             echo "Extracting gcc-${GCC_VER}..."
             tar -xJf /tmp/gcc.tar.xz -C /tmp/buildscripts
           fi
-          ls -ld "/tmp/buildscripts/gcc-${GCC_VER}"
+
+          # GCC ビルドに必要な依存ライブラリ（gmp/mpfr/mpc/isl）のソースを自動取得するスクリプトがあれば実行
+          if [ -f "/tmp/buildscripts/gcc-${GCC_VER}/contrib/download_prerequisites" ]; then
+            echo "Downloading GCC prerequisites..."
+            (cd "/tmp/buildscripts/gcc-${GCC_VER}" && ./contrib/download_prerequisites)
+          fi
 
           cd /tmp/buildscripts
           echo "=== Running ./build-gcc-stage1.sh ==="
