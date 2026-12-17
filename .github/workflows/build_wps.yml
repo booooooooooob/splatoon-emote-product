@@ -13,10 +13,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Search for NotificationModule files
+      - name: Build WPS plugin
+        env:
+          DEVKITPRO: /opt/devkitpro
+          DEVKITPPC: /opt/devkitpro/devkitPPC
+          PATH: /opt/devkitpro/devkitPPC/bin:/opt/devkitpro/tools/bin:${{ env.PATH }}
         run: |
           find /opt/devkitpro -iname "*notif*" 2>/dev/null || true
-
-      - name: Build WPS plugin
-        run: |
           make
