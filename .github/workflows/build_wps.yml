@@ -25,34 +25,17 @@ jobs:
           DKP_DIR="${{ github.workspace }}/.devkitpro"
           mkdir -p "$DKP_DIR" "/tmp/dkp-dl" "/tmp/wups-src"
 
-          echo "--- probe devkitpro repo ---"
-          REPO_BASE=""
-          for base in "https://packages.devkitpro.org/devkitpro" "https://pacman.devkitpro.org/devkitpro"; do
-            if curl -sSfL "$base/devkitpro.db" -o /tmp/dkp-dl/devkitpro.db 2>/dev/null; then
-              REPO_BASE="$base"
-              break
-            fi
-          done
-          echo "REPO_BASE=$REPO_BASE"
+          echo "--- check curl & network ---"
+          curl -I -sS --max-time 15 https://packages.devkitpro.org/ || true
+          curl -I -sS --max-time 15 https://pacman.devkitpro.org/ || true
+          curl -I -sS --max-time 15 https://packages.devkitpro.org/devkitpro/ || true
 
-          if [ -n "$REPO_BASE" ]; then
-            tar -xf /tmp/dkp-dl/devkitpro.db -C /tmp/dkp-dl 2>/dev/null || true
-            find /tmp/dkp-dl -maxdepth 3 -iname "*devkitppc*" -o -iname "*wut*" 2>/dev/null || true
-
-            PPC_PKG=$(find /tmp/dkp-dl -iname "devkitppc-*" -name "desc" -exec grep -A1 -x "%FILENAME%" {} + 2>/dev/null | grep -v -- "--" | grep -v "%FILENAME%" | head -n 1 || true)
-            WUT_PKG=$(find /tmp/dkp-dl -iname "wut-*" -name "desc" -exec grep -A1 -x "%FILENAME%" {} + 2>/dev/null | grep -v -- "--" | grep -v "%FILENAME%" | head -n 1 || true)
-            echo "PPC_PKG=$PPC_PKG"
-            echo "WUT_PKG=$WUT_PKG"
-
-            if [ -n "$PPC_PKG" ]; then
-              curl -sSfL "$REPO_BASE/$PPC_PKG" -o /tmp/dkp-dl/ppc.pkg
-              tar --zstd -xf /tmp/dkp-dl/ppc.pkg -C "$DKP_DIR" 2>/dev/null || tar -xf /tmp/dkp-dl/ppc.pkg -C "$DKP_DIR"
-            fi
-            if [ -n "$WUT_PKG" ]; then
-              curl -sSfL "$REPO_BASE/$WUT_PKG" -o /tmp/dkp-dl/wut.pkg
-              tar --zstd -xf /tmp/dkp-dl/wut.pkg -C "$DKP_DIR" 2>/dev/null || tar -xf /tmp/dkp-dl/wut.pkg -C "$DKP_DIR"
-            fi
-          fi
+          echo "--- list candidate packages ---"
+          curl -sSL --max-time 20 https://packages.devkitpro.org/devkitpro/ \
+            | grep -oE 'href="[^"]+"' \
+            | sed 's/^href="//;s/"$//' \
+            | grep -iE 'devkitppc|wut|dkp' \
+            | head -n 30 || true
 
           echo "--- check rules & compiler ---"
           find "$DKP_DIR" \( -name "base_rules" -o -name "wut_rules" -o -name "powerpc-eabi-gcc" \) 2>/dev/null || true
