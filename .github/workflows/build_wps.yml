@@ -13,7 +13,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup devkitPro, wut, and WUPS in HOME
+      - name: Setup devkitPro, wut, and WUPS in workspace
         env:
           DEVKITPRO: ${{ github.workspace }}/.devkitpro
           DEVKITPPC: ${{ github.workspace }}/.devkitpro/devkitPPC
@@ -25,13 +25,19 @@ jobs:
           DKP_DIR="${{ github.workspace }}/.devkitpro"
           mkdir -p "$DKP_DIR" "/tmp/wups-src"
 
+          echo "--- check existing tools ---"
+          command -v dkp-pacman || echo "no dkp-pacman"
+          command -v powerpc-eabi-gcc || echo "no powerpc-eabi-gcc"
+          ls -la "$DKP_DIR"
+
           if command -v dkp-pacman >/dev/null 2>&1; then
-            dkp-pacman -Sy --noconfirm wiiu-dev devkitPPC wut || true
+            dkp-pacman -Sy --noconfirm wiiu-dev devkitPPC wut
           fi
 
+          echo "--- build & install WUPS ---"
           git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/wups-src
-          make -C /tmp/wups-src -j"$(nproc)" || true
-          make -C /tmp/wups-src install "DEVKITPRO=$DKP_DIR" || true
+          make -C /tmp/wups-src -j"$(nproc)"
+          make -C /tmp/wups-src install "DEVKITPRO=$DKP_DIR"
 
       - name: Search NotificationModule and build WPS plugin
         env:
@@ -44,6 +50,6 @@ jobs:
           echo "--- notif search ---"
           find "${{ github.workspace }}/.devkitpro" -iname "*notif*" 2>/dev/null || true
           echo "--- wups_rules check ---"
-          ls -la "${{ github.workspace }}/.devkitpro/wups/share/wups_rules" 2>&1 || true
+          ls -la "${{ github.workspace }}/.devkitpro/wups/share/wups_rules"
           echo "--- build ---"
           make -j"$(nproc)"
