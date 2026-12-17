@@ -28,4 +28,139 @@ jobs:
           if ls deps/pkg_part_* >/dev/null 2>&1; then
             echo "Joining split .pkg parts from deps/pkg_part_*"
             ls -lh deps/pkg_part_*
-            cat deps/pkg_part_* > /tmp/devkitpro-pacman
+            cat deps/pkg_part_* > /tmp/devkitpro-pacman-installer.pkg
+          elif [ -f deps/devkitpro-pacman-installer.pkg ]; then
+            echo "Using single deps/devkitpro-pacman-installer.pkg"
+            cp deps/devkitpro-pacman-installer.pkg /tmp/devkitpro-pacman-installer.pkg
+          else
+            echo "No .pkg or split parts found in deps/"
+          fi
+
+          if [ -f /tmp/devkitpro-pacman-installer.pkg ]; then
+            ls -lh /tmp/devkitpro-pacman-installer.pkg
+            xar -xf /tmp/devkitpro-pacman-installer.pkg -C /tmp/pkg_xar || true
+            find /tmp/pkg_xar -maxdepth 4 -ls || true
+
+            for p in $(find /tmp/pkg_xar -name "Payload" 2>/dev/null || true); do
+              echo "Extracting payload: $p"
+              (cd /tmp/pkg_root && zcat "$p" 2>/dev/null || bzcat "$p" 2>/dev/null || xzcat "$p" 2>/dev/null || cat "$p") \
+                | (cd /tmp/pkg_root && cpio -idm 2>/dev/null || true)
+            done
+
+            find /tmp/pkg_root -maxdepth 4 -ls || true
+          fi
+
+      - name: Setup devkitPro, wut, and WiiUPluginSystem (WUPS)
+        run: |
+          set -e
+          sudo mkdir -p /opt/devkitpro
+          echo "DEVKITPRO=/opt/devkitpro" >> $GITHUB_ENV
+          echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> $GITHUB_ENV
+          echo "/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin" >> $GITHUB_PATH
+
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+
+          if [ -d /tmp/pkg_root/opt/devkitpro ]; then
+            echo "Copying extracted /opt/devkitpro content"
+            sudo cp -rn /tmp/pkg_root/opt/devkitpro/* /opt/devkitpro/ 2>/dev/null || true
+          fi
+
+          if [ ! -f "$DEVKITPPC/base_rules" ]; then
+            echo "Fetching devkitPPC release for Linux x86_64..."
+            REL_HTML=$(curl -fsSL -A "Mozilla/5.0" https://github.com/devkitPro/buildscripts/releases || true)
+            DEVKITPPC_URL=$(printf '%s\n' "$REL_HTML" \
+              | grep -oE '(/[^"[:space:]]+|https://[^"[:space:]]+)' \
+              | grep -i 'devkitppc' \
+              | grep -i 'linux' \
+              | grep -E '\.(tar\.(xz|bz2|zst|gz)|7z|zip)$' \
+              | head -n 1 || true)
+
+            if [ -z "$DEVKITPPC_URL" ]; then
+              for tag in $(printf '%s\n' "$REL_HTML" | grep -oE '/devkitPro/buildscripts/releases/tag/[^"/?#[:space:]]+' | sed 's#.*/##' | head -n 5 || true); do
+                ASSETS_HTML=$(curl -fsSL -A "Mozilla/5.0" "https://github.com/devkitPro/buildscripts/releases/expanded_assets/${tag}" || true)
+                DEVKITPPC_URL=$(printf '%s\n' "$ASSETS_HTML" \
+                  | grep -oE '(/[^"[:space:]]+|https://[^"[:space:]]+)' \
+                  | grep -i 'devkitppc' \
+                  | grep -i 'linux' \
+                  | grep -E '\.(tar\.(xz|bz2|zst|gz)|7z|zip)$' \
+                  | head -n 1 || true)
+                if [ -n "$DEVKITPPC_URL" ]; then
+                  break
+                fi
+              done
+            fi
+
+            case "$DEVKITPPC_URL" in
+              /*) DEVKITPPC_URL="https://github.com${DEVKITPPC_URL}" ;;
+            esac
+
+            echo "DEVKITPPC_URL: $DEVKITPPC_URL"
+
+            if [ -n "$DEVKITPPC_URL" ]; then
+              curl -fsSL -A "Mozilla/5.0" "$DEVKITPPC_URL" -o /tmp/devkitppc.archive
+              ls -lh /tmp/devkitppc.archive
+              case "$DEVKITPPC_URL" in
+                *.tar.xz)  sudo tar -xJf /tmp/devkitppc.archive -C /opt/devkitpro ;;
+                *.tar.bz2) sudo tar -xjf /tmp/devkitppc.archive -C /opt/devkitpro ;;
+                *.tar.zst) sudo tar --zstd -xf /tmp/devkitppc.archive -C /opt/devkitpro ;;
+                *.tar.gz)  sudo tar -xzf /tmp/devkitppc.archive -C /opt/devkitpro ;;
+                *.7z)      sudo 7z x /tmp/devkitppc.archive -o/opt/devkitpro -y ;;
+                *.zip)     sudo unzip -q /tmp/devkitppc.archive -d /opt/devkitpro ;;
+              esac
+            fi
+
+            if [ ! -f "$DEVKITPPC/base_rules" ]; then
+              FOUND_RULES=$(find /opt/devkitpro /tmp/pkg_root -name "base_rules" 2>/dev/null | head -n 1 || true)
+              echo "Found base_rules at: $FOUND_RULES"
+              if [ -n "$FOUND_RULES" ]; then
+                SRC_DIR=$(dirname "$FOUND_RULES")
+                sudo mkdir -p "$DEVKITPPC"
+                sudo cp -r "$SRC_DIR"/* "$DEVKITPPC/"
+              fi
+            fi
+          fi
+
+          if [ ! -f "$DEVKITPPC/base_rules" ]; then
+            echo "ERROR: base_rules still not found. Listing /opt/devkitpro and /tmp/pkg_root:"
+            find /opt/devkitpro /tmp/pkg_root -maxdepth 4 2>/dev/null || true
+            exit 1
+          fi
+
+          if [ ! -d "$DEVKITPRO/wut" ]; then
+            echo "Cloning and installing wut..."
+            rm -rf /tmp/wut
+            git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
+            make -C /tmp/wut -j$(nproc)
+            sudo -E make -C /tmp/wut install
+          fi
+
+          if [ ! -d "$DEVKITPRO/wups" ]; then
+            echo "Cloning and installing WiiUPluginSystem..."
+            rm -rf /tmp/WiiUPluginSystem
+            git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
+            make -C /tmp/WiiUPluginSystem -j$(nproc)
+            sudo -E make -C /tmp/WiiUPluginSystem install
+          fi
+
+      - name: Build plugin and locate output files
+        run: |
+          set -e
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+
+          make -j$(nproc)
+          echo "=== Generated files in workspace ==="
+          find . -maxdepth 5 \( -name "*.wps" -o -name "*.elf" -o -name "*.rpx" -o -name "*.wu" \) -ls || true
+
+      - name: Upload built artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: silverlight-lhold-build
+          path: |
+            **/*.wps
+            **/*.elf
+            **/*.rpx
+          if-no-files-found: warn
