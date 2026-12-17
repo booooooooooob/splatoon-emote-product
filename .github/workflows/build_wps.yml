@@ -96,37 +96,39 @@ jobs:
           set -e
           export DEVKITPRO=/opt/devkitpro
           export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+          export PATH=/opt/devkitpro/tools/bin:$DEVKITPPC/bin:$PATH
 
           sudo mkdir -p /opt/devkitpro/tools/bin
           sudo chown -R "$USER":"$USER" /opt/devkitpro/tools
 
-          echo "Cloning wut..."
-          rm -rf /tmp/wut
-          git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
+          echo "=== Cloning and inspecting devkitPro/wut-tools ==="
+          rm -rf /tmp/wut-tools
+          git clone --recursive https://github.com/devkitPro/wut-tools.git /tmp/wut-tools
+          ls -la /tmp/wut-tools
+          find /tmp/wut-tools -maxdepth 3 -not -path '*/.*'
 
-          echo "=== Inspecting wut Makefile and wut_rules for rplimportgen ==="
-          grep -rn "rplimportgen" /tmp/wut/Makefile /tmp/wut/share/ 2>/dev/null || true
-
-          if [ ! -x /opt/devkitpro/tools/bin/rplimportgen ]; then
-            echo "Trying to clone and build devkitPro/wut-tools..."
-            rm -rf /tmp/wut-tools
-            if git clone --recursive https://github.com/devkitPro/wut-tools.git /tmp/wut-tools 2>/dev/null; then
-              if [ -f /tmp/wut-tools/CMakeLists.txt ]; then
-                cmake -B /tmp/wut-tools/build -S /tmp/wut-tools -DCMAKE_INSTALL_PREFIX=/opt/devkitpro/tools
-                cmake --build /tmp/wut-tools/build -j$(nproc)
-                cmake --install /tmp/wut-tools/build || true
-              elif [ -f /tmp/wut-tools/Makefile ]; then
-                make -C /tmp/wut-tools -j$(nproc)
-                make -C /tmp/wut-tools install || true
-              fi
-              find /tmp/wut-tools -type f -executable -name "rplimportgen" -exec cp -f {} /opt/devkitpro/tools/bin/ \; 2>/dev/null || true
-            fi
+          if [ -f /tmp/wut-tools/CMakeLists.txt ]; then
+            echo "Building wut-tools with CMake..."
+            cmake -B /tmp/wut-tools/build -S /tmp/wut-tools -DCMAKE_INSTALL_PREFIX=/opt/devkitpro/tools
+            cmake --build /tmp/wut-tools/build -j$(nproc)
+            cmake --install /tmp/wut-tools/build || true
           fi
 
-          which rplimportgen 2>/dev/null || echo "rplimportgen still not in PATH"
+          find /tmp/wut-tools -maxdepth 3 -name "Makefile" -exec dirname {} \; | while read -r mdir; do
+            echo "Trying make in $mdir..."
+            make -C "$mdir" -j$(nproc) || true
+          done
 
-          echo "Building and installing wut..."
+          find /tmp/wut-tools /opt/devkitpro -type f \( -name "*rpl*" -o -name "*wut*" \) 2>/dev/null || true
+          find /tmp/wut-tools -type f -executable -name "rplimportgen" -exec cp -f {} /opt/devkitpro/tools/bin/ \; 2>/dev/null || true
+          chmod +x /opt/devkitpro/tools/bin/rplimportgen 2>/dev/null || true
+
+          echo "=== Checking rplimportgen in PATH ==="
+          which rplimportgen
+
+          echo "Cloning and building wut..."
+          rm -rf /tmp/wut
+          git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
           make -C /tmp/wut -j$(nproc)
           sudo -E make -C /tmp/wut install
 
@@ -142,7 +144,7 @@ jobs:
           set -e
           export DEVKITPRO=/opt/devkitpro
           export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+          export PATH=/opt/devkitpro/tools/bin:$DEVKITPPC/bin:$PATH
 
           make -j$(nproc)
           echo "=== Generated files in workspace ==="
