@@ -1,29 +1,51 @@
-name: Inspect NotificationModule API and Project Code
+name: Build Wii U Plugin (.wps)
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
+  push:
+    branches: [ "**" ]
 
 jobs:
-  inspect:
+  build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout plugin repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-      - name: Inspect NotificationModule export.h and project files
+      - name: Install build dependencies
         run: |
-          set -e
-          mkdir -p /tmp/src
-          git clone --depth 1 https://github.com/wiiu-env/NotificationModule.git /tmp/src/NotificationModule
+          sudo apt-get update
+          sudo apt-get install -y build-essential git curl wget bzip2 xz-utils zstd pkg-config
 
-          echo "--- NotificationModule/src/export.h ---"
-          cat /tmp/src/NotificationModule/src/export.h
+      - name: Install devkitPro pacman and wiiu-dev
+        run: |
+          curl -fsSL https://apt.devkitpro.org/install-devkitpro-pacman | sudo bash
+          sudo dkp-pacman -Syu --noconfirm wiiu-dev
+          echo "DEVKITPRO=/opt/devkitpro" >> $GITHUB_ENV
+          echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> $GITHUB_ENV
+          echo "/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin" >> $GITHUB_PATH
 
-          echo "--- include/vpad/input.h ---"
-          cat include/vpad/input.h 2>/dev/null || true
+      - name: Build and install WiiUPluginSystem (WUPS)
+        run: |
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+          git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
+          make -C /tmp/WiiUPluginSystem -j$(nproc)
+          sudo -E make -C /tmp/WiiUPluginSystem install
 
-          echo "--- src/main.cpp ---"
-          cat src/main.cpp 2>/dev/null || true
+      - name: Build plugin
+        run: |
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+          make -j$(nproc)
+
+      - name: Upload .wps artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: silverlight-lhold-wps
+          path: "*.wps"
