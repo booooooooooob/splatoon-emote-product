@@ -39,9 +39,10 @@ jobs:
               make -C /tmp/wups -j"$(nproc)"
               make -C /tmp/wups install
 
-              echo "--- verify wups headers & rules ---"
+              echo "--- verify wups headers & rules ---"              echo "--- verify wups headers & rules ---"
               ls -la /opt/devkitpro/wups/include/wups.h /opt/devkitpro/wups/share/wups_rules
-
+              cat /opt/devkitpro/wups/include/wups.h                          
+              
               cd /workspace
               make clean || true
               make -j"$(nproc)"
