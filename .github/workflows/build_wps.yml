@@ -13,19 +13,41 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build WPS plugin
+      - name: Setup devkitPro, wut, and WUPS
         env:
           DEVKITPRO: /opt/devkitpro
           DEVKITPPC: /opt/devkitpro/devkitPPC
           PATH: /opt/devkitpro/devkitPPC/bin:/opt/devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: |
-          echo "--- env check ---"
-          echo "PATH=$PATH"
-          ls -la /opt/devkitpro 2>&1 || true
-          echo "--- find devkitpro / wut / wups ---"
-          find / -maxdepth 3 \( -iname "*devkitpro*" -o -iname "*wut*" -o -iname "*wups*" \) 2>/dev/null || true
-          echo "--- tmp check ---"
-          ls -la /tmp 2>&1 || true
-          echo "--- make check ---"
-          command -v make || true
-          make
+          set -e
+          mkdir -p /opt/devkitpro
+
+          # devkitPro pacman (dkp-pacman) の導入（未導入の場合）
+          if ! command -v dkp-pacman >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y --no-install-recommends ca-certificates curl gnupg xz-utils bzip2 git
+            curl -sSL https://apt.devkitpro.org/install-devkitpro-pacman | bash
+          fi
+
+          # Wii U 向けツールチェイン・wut・関連パッケージの導入
+          dkp-pacman -Sy --noconfirm wiiu-dev devkitPPC wut
+
+          # WUPS（Wii U Plugin System）の取得とインストール
+          git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
+          make -C /tmp/WiiUPluginSystem -j"$(nproc)"
+          make -C /tmp/WiiUPluginSystem install
+
+      - name: Search NotificationModule and build WPS plugin
+        env:
+          DEVKITPRO: /opt/devkitpro
+          DEVKITPPC: /opt/devkitpro/devkitPPC
+          WUT_ROOT: /opt/devkitpro/wut
+          WUPS_ROOT: /opt/devkitpro/wups
+          PATH: /opt/devkitpro/devkitPPC/bin:/opt/devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        run: |
+          echo "--- notif search ---"
+          find /opt/devkitpro -iname "*notif*" 2>/dev/null || true
+          echo "--- wups check ---"
+          ls -la /opt/devkitpro/wups/share/wups_rules 2>&1 || true
+          echo "--- build ---"
+          make -j"$(nproc)"
