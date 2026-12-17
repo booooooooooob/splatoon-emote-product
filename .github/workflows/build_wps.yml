@@ -13,41 +13,37 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup devkitPro, wut, and WUPS
+      - name: Setup devkitPro, wut, and WUPS in HOME
         env:
-          DEVKITPRO: /opt/devkitpro
-          DEVKITPPC: /opt/devkitpro/devkitPPC
-          PATH: /opt/devkitpro/devkitPPC/bin:/opt/devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          DEVKITPRO: ${{ github.workspace }}/.devkitpro
+          DEVKITPPC: ${{ github.workspace }}/.devkitpro/devkitPPC
+          WUT_ROOT: ${{ github.workspace }}/.devkitpro/wut
+          WUPS_ROOT: ${{ github.workspace }}/.devkitpro/wups
+          PATH: ${{ github.workspace }}/.devkitpro/devkitPPC/bin:${{ github.workspace }}/.devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: |
           set -e
-          mkdir -p /opt/devkitpro
+          DKP_DIR="${{ github.workspace }}/.devkitpro"
+          mkdir -p "$DKP_DIR" "/tmp/wups-src"
 
-          # devkitPro pacman (dkp-pacman) の導入（未導入の場合）
-          if ! command -v dkp-pacman >/dev/null 2>&1; then
-            apt-get update
-            apt-get install -y --no-install-recommends ca-certificates curl gnupg xz-utils bzip2 git
-            curl -sSL https://apt.devkitpro.org/install-devkitpro-pacman | bash
+          if command -v dkp-pacman >/dev/null 2>&1; then
+            dkp-pacman -Sy --noconfirm wiiu-dev devkitPPC wut || true
           fi
 
-          # Wii U 向けツールチェイン・wut・関連パッケージの導入
-          dkp-pacman -Sy --noconfirm wiiu-dev devkitPPC wut
-
-          # WUPS（Wii U Plugin System）の取得とインストール
-          git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
-          make -C /tmp/WiiUPluginSystem -j"$(nproc)"
-          make -C /tmp/WiiUPluginSystem install
+          git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/wups-src
+          make -C /tmp/wups-src -j"$(nproc)" || true
+          make -C /tmp/wups-src install "DEVKITPRO=$DKP_DIR" || true
 
       - name: Search NotificationModule and build WPS plugin
         env:
-          DEVKITPRO: /opt/devkitpro
-          DEVKITPPC: /opt/devkitpro/devkitPPC
-          WUT_ROOT: /opt/devkitpro/wut
-          WUPS_ROOT: /opt/devkitpro/wups
-          PATH: /opt/devkitpro/devkitPPC/bin:/opt/devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          DEVKITPRO: ${{ github.workspace }}/.devkitpro
+          DEVKITPPC: ${{ github.workspace }}/.devkitpro/devkitPPC
+          WUT_ROOT: ${{ github.workspace }}/.devkitpro/wut
+          WUPS_ROOT: ${{ github.workspace }}/.devkitpro/wups
+          PATH: ${{ github.workspace }}/.devkitpro/devkitPPC/bin:${{ github.workspace }}/.devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: |
           echo "--- notif search ---"
-          find /opt/devkitpro -iname "*notif*" 2>/dev/null || true
-          echo "--- wups check ---"
-          ls -la /opt/devkitpro/wups/share/wups_rules 2>&1 || true
+          find "${{ github.workspace }}/.devkitpro" -iname "*notif*" 2>/dev/null || true
+          echo "--- wups_rules check ---"
+          ls -la "${{ github.workspace }}/.devkitpro/wups/share/wups_rules" 2>&1 || true
           echo "--- build ---"
           make -j"$(nproc)"
