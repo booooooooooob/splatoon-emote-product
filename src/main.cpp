@@ -14,29 +14,39 @@ static bool s_lockOnActive = false;
 static bool s_prevLHeld = false;
 
 DECL_FUNCTION(int32_t, VPADRead, VPADChan chan, VPADStatus *buffers, uint32_t count, VPADReadError *error) {
-static bool s_testedOnce = false;
+    static bool s_testedOnce = false;
+    int32_t res = real_VPADRead(chan, buffers, count, error);
 
-int32_t res = real_VPADRead(chan, buffers, count, error);
-
-if (!s_testedOnce) {
-    s_testedOnce = true;
-    static const uint8_t rumblePattern[] = { 0xFF, 0xFF, 0xFF, 0x00 };
-    VPADControlMotor(VPAD_CHAN_0, rumblePattern, sizeof(rumblePattern));
-}
-
-        bool lPressedNow = currentLHeld && !s_prevLHeld;
-        bool lReleasedNow = !currentLHeld && s_prevLHeld;
-
-        // lPressedNow の中に入れてテストする例
-if (lPressedNow) {
-    s_lockOnActive = true;
-    static const uint8_t rumblePattern[] = { 0xFF, 0xFF, 0xFF, 0x00 };
-    VPADControlMotor(VPAD_CHAN_0, rumblePattern, sizeof(rumblePattern));
-}
-
-
-        s_prevLHeld = currentLHeld;
+    if (!s_testedOnce) {
+        s_testedOnce = true;
+        static const uint8_t rumblePattern[] = { 0xFF, 0xFF, 0xFF, 0x00 };
+        VPADControlMotor(VPAD_CHAN_0, rumblePattern, sizeof(rumblePattern));
     }
+
+    bool currentLHeld = false;
+    if (res > 0 && buffers != nullptr) {
+        for (int32_t i = 0; i < res; i++) {
+            if ((buffers[i].hold & VPAD_BUTTON_L) != 0) {
+                currentLHeld = true;
+                break;
+            }
+        }
+    }
+
+    bool lPressedNow = currentLHeld && !s_prevLHeld;
+    bool lReleasedNow = !currentLHeld && s_prevLHeld;
+
+    if (lPressedNow) {
+        s_lockOnActive = true;
+        static const uint8_t rumblePattern[] = { 0xFF, 0xFF, 0xFF, 0x00 };
+        VPADControlMotor(VPAD_CHAN_0, rumblePattern, sizeof(rumblePattern));
+        OSReport("[Silverlight] L pressed -> Lock-On ON\n");
+    } else if (lReleasedNow) {
+        s_lockOnActive = false;
+        OSReport("[Silverlight] L released -> Lock-On OFF\n");
+    }
+
+    s_prevLHeld = currentLHeld;
 
     return res;
 }
