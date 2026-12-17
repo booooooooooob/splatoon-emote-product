@@ -70,24 +70,27 @@ jobs:
             fetch_dkpro_repo_tarball "devkitppc-rules" /tmp/buildscripts/devkitppc-rules-1.2.1.tar.gz || true
           fi
 
-          # binutils-2.24.tar.bz2 を GNU ミラーから取得
-          if [ ! -f /tmp/buildscripts/binutils-2.24.tar.bz2 ]; then
+          # binutils-2.24.tar.bz2 を複数ミラーから取得
+          if [ ! -s /tmp/buildscripts/binutils-2.24.tar.bz2 ]; then
+            rm -f /tmp/buildscripts/binutils-2.24.tar.bz2
             curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-2.24.tar.bz2" -o /tmp/buildscripts/binutils-2.24.tar.bz2 \
-              || curl -fSL "https://ftpmirror.gnu.org/gnu/binutils/binutils-2.24.tar.bz2" -o /tmp/buildscripts/binutils-2.24.tar.bz2
+              || curl -fSL "https://ftpmirror.gnu.org/gnu/binutils/binutils-2.24.tar.bz2" -o /tmp/buildscripts/binutils-2.24.tar.bz2 \
+              || curl -fSL "https://mirrors.kernel.org/gnu/binutils/binutils-2.24.tar.bz2" -o /tmp/buildscripts/binutils-2.24.tar.bz2
           fi
+          ln -sf /tmp/buildscripts/binutils-2.24.tar.bz2 /tmp/buildscripts/binutils-2.24.tar.
 
-          # binutils-2.47 / gcc-16.2.0 / newlib-4.6.0.20260123 も別ミラーから取得可能なら事前配置
-          if [ ! -f /tmp/buildscripts/binutils-2.47.tar.xz ]; then
+          # 主要アーカイブも別ミラーから取得可能なら事前配置
+          if [ ! -s /tmp/buildscripts/binutils-2.47.tar.xz ]; then
             curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz" -o /tmp/buildscripts/binutils-2.47.tar.xz || true
           fi
-          if [ ! -f /tmp/buildscripts/gcc-16.2.0.tar.xz ]; then
+          if [ ! -s /tmp/buildscripts/gcc-16.2.0.tar.xz ]; then
             curl -fSL "https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz" -o /tmp/buildscripts/gcc-16.2.0.tar.xz || true
           fi
-          if [ ! -f /tmp/buildscripts/newlib-4.6.0.20260123.tar.gz ]; then
+          if [ ! -s /tmp/buildscripts/newlib-4.6.0.20260123.tar.gz ]; then
             curl -fSL "https://sourceware.org/pub/newlib/newlib-4.6.0.20260123.tar.gz" -o /tmp/buildscripts/newlib-4.6.0.20260123.tar.gz || true
           fi
 
-          ls -lh /tmp/buildscripts/*.tar.* 2>/dev/null || true
+          ls -lh /tmp/buildscripts/binutils-2.24* /tmp/buildscripts/*.tar.* 2>/dev/null || true
 
           ./build-devkit.sh
 
