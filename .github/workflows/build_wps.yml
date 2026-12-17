@@ -40,7 +40,7 @@ jobs:
               make -C /tmp/wups install
 
               cd /workspace
-              make -j"$(nproc)" 2>&1 || true
+              make -j"$(nproc)" 2>&1
 
               echo "--- workspace root ---"
               ls -la /workspace
