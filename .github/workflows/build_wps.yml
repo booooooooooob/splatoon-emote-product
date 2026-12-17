@@ -49,7 +49,6 @@ jobs:
           sed -i 's/^BUILD_DKPRO_AUTOMATED=.*/BUILD_DKPRO_AUTOMATED=1/' ./config.sh
           sed -i 's/^GCC_DOWNLOAD_PREREQS=.*/GCC_DOWNLOAD_PREREQS=1/' ./config.sh
 
-          # GitHub 側のリポジトリから devkitppc-crtls / devkitppc-rules を取得して tar.gz 化する試み
           fetch_dkpro_repo_tarball() {
             local repo="$1"
             local out_tar="$2"
@@ -71,7 +70,24 @@ jobs:
             fetch_dkpro_repo_tarball "devkitppc-rules" /tmp/buildscripts/devkitppc-rules-1.2.1.tar.gz || true
           fi
 
-          ls -lh /tmp/buildscripts/devkitppc-*.tar.gz 2>/dev/null || true
+          # binutils-2.24.tar.bz2 を GNU ミラーから取得
+          if [ ! -f /tmp/buildscripts/binutils-2.24.tar.bz2 ]; then
+            curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-2.24.tar.bz2" -o /tmp/buildscripts/binutils-2.24.tar.bz2 \
+              || curl -fSL "https://ftpmirror.gnu.org/gnu/binutils/binutils-2.24.tar.bz2" -o /tmp/buildscripts/binutils-2.24.tar.bz2
+          fi
+
+          # binutils-2.47 / gcc-16.2.0 / newlib-4.6.0.20260123 も別ミラーから取得可能なら事前配置
+          if [ ! -f /tmp/buildscripts/binutils-2.47.tar.xz ]; then
+            curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz" -o /tmp/buildscripts/binutils-2.47.tar.xz || true
+          fi
+          if [ ! -f /tmp/buildscripts/gcc-16.2.0.tar.xz ]; then
+            curl -fSL "https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz" -o /tmp/buildscripts/gcc-16.2.0.tar.xz || true
+          fi
+          if [ ! -f /tmp/buildscripts/newlib-4.6.0.20260123.tar.gz ]; then
+            curl -fSL "https://sourceware.org/pub/newlib/newlib-4.6.0.20260123.tar.gz" -o /tmp/buildscripts/newlib-4.6.0.20260123.tar.gz || true
+          fi
+
+          ls -lh /tmp/buildscripts/*.tar.* 2>/dev/null || true
 
           ./build-devkit.sh
 
