@@ -18,16 +18,29 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git curl wget jq bzip2 xz-utils zstd pkg-config
+          sudo apt-get install -y build-essential git curl wget bzip2 xz-utils zstd pkg-config
 
-      - name: Install devkitPro pacman from GitHub Releases and wiiu-dev
+      - name: Install devkitPro pacman and wiiu-dev
         run: |
-          DEB_URL=$(curl -fsSL https://api.github.com/repos/devkitPro/pacman/releases/latest \
-            | jq -r '.assets[] | select(.name | endswith(".deb")) | .browser_download_url' | head -n 1)
+          DEB_URL=$(curl -fsSL -A "Mozilla/5.0" https://github.com/devkitPro/pacman/releases/latest \
+            | grep -oE 'https://github\.com/devkitPro/pacman/releases/download/[^"[:space:]]+\.deb' \
+            | head -n 1 || true)
+
+          if [ -z "$DEB_URL" ]; then
+            DEB_URL=$(curl -fsSL -A "Mozilla/5.0" https://github.com/devkitPro/pacman/releases \
+              | grep -oE '/devkitPro/pacman/releases/download/[^"[:space:]]+\.deb' \
+              | head -n 1 \
+              | sed 's|^|https://github.com|')
+          fi
+
+          echo "Resolved DEB_URL: $DEB_URL"
           test -n "$DEB_URL"
-          curl -fsSL "$DEB_URL" -o /tmp/devkitpro-pacman.deb
+          curl -fsSL -A "Mozilla/5.0" "$DEB_URL" -o /tmp/devkitpro-pacman.deb
+          ls -lh /tmp/devkitpro-pacman.deb
+
           sudo apt-get install -y /tmp/devkitpro-pacman.deb
           sudo dkp-pacman -Syu --noconfirm wiiu-dev
+
           echo "DEVKITPRO=/opt/devkitpro" >> $GITHUB_ENV
           echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> $GITHUB_ENV
           echo "/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin" >> $GITHUB_PATH
