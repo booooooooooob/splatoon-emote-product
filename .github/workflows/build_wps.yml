@@ -39,22 +39,27 @@ jobs:
 
           rm -rf /tmp/buildscripts
           git clone --recursive https://github.com/devkitPro/buildscripts.git /tmp/buildscripts
-
-          echo "=== Listing scripts in /tmp/buildscripts ==="
-          find /tmp/buildscripts -maxdepth 3 -type f \( -name "*.sh" -o -name "Makefile" \) | sort
-
           cd /tmp/buildscripts
-          if [ -f ./dkppc/build.sh ]; then
-            ./dkppc/build.sh
-          elif [ -f ./build-devkitppc.sh ]; then
-            ./build-devkitppc.sh
-          else
-            SCRIPT=$(find . -maxdepth 3 -iname "*dkppc*build*.sh" -o -iname "*devkitppc*.sh" | head -n 1 || true)
-            echo "Detected script: $SCRIPT"
-            test -n "$SCRIPT"
-            chmod +x "$SCRIPT"
-            "$SCRIPT"
-          fi
+
+          echo "=== select_toolchain.sh ==="
+          cat ./select_toolchain.sh
+
+          chmod +x ./*.sh
+          ./select_toolchain.sh ppc || ./select_toolchain.sh devkitppc || true
+
+          for s in \
+            ./build-binutils.sh \
+            ./build-gcc-stage1.sh \
+            ./build-newlib.sh \
+            ./build-gcc-stage2.sh \
+            ./build-crtls.sh \
+            ./build-devkit.sh
+          do
+            if [ -f "$s" ]; then
+              echo "=== Running $s ==="
+              "$s"
+            fi
+          done
 
           find /opt/devkitpro -maxdepth 3 -ls
 
