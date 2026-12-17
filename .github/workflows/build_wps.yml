@@ -41,8 +41,8 @@ jobs:
 
               echo "--- verify wups headers & rules ---"
               ls -la /opt/devkitpro/wups/include/wups.h /opt/devkitpro/wups/share/wups_rules
-              grep -n "#define" /opt/devkitpro/wups/include/wups.h || true
-              
+              cat /opt/devkitpro/wups/include/wups.h
+
               cd /workspace
               make clean || true
               make -j"$(nproc)"
