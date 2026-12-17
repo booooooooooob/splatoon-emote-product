@@ -67,24 +67,40 @@ jobs:
             sudo cp -rn /tmp/pkg_root/opt/devkitpro/* /opt/devkitpro/ 2>/dev/null || true
           fi
 
-          if [ ! -x "$DEVKITPPC/bin/powerpc-eabi-gcc" ]; then
+          if [ ! -f "$DEVKITPPC/base_rules" ]; then
             echo "Fetching devkitPPC release for Linux x86_64..."
             DEVKITPPC_URL=$(curl -fsSL -A "Mozilla/5.0" https://api.github.com/repos/devkitPro/buildscripts/releases \
               | grep -oE 'https://[^"[:space:]]*devkitppc[^"[:space:]]*linux[^"[:space:]]*\.(tar\.(xz|bz2|zst|gz))' \
               | head -n 1 || true)
-            if [ -n "$DEVKITPPC_URL" ]; then
-              curl -fsSL -A "Mozilla/5.0" "$DEVKITPPC_URL" -o /tmp/devkitppc.archive
-              case "$DEVKITPPC_URL" in
-                *.tar.xz)  sudo tar -xJf /tmp/devkitppc.archive -C /opt/devkitpro ;;
-                *.tar.bz2) sudo tar -xjf /tmp/devkitppc.archive -C /opt/devkitpro ;;
-                *.tar.zst) sudo tar --zstd -xf /tmp/devkitppc.archive -C /opt/devkitpro ;;
-                *.tar.gz)  sudo tar -xzf /tmp/devkitppc.archive -C /opt/devkitpro ;;
-              esac
+            echo "DEVKITPPC_URL: $DEVKITPPC_URL"
+            test -n "$DEVKITPPC_URL"
+
+            curl -fsSL -A "Mozilla/5.0" "$DEVKITPPC_URL" -o /tmp/devkitppc.archive
+            ls -lh /tmp/devkitppc.archive
+
+            case "$DEVKITPPC_URL" in
+              *.tar.xz)  sudo tar -xJf /tmp/devkitppc.archive -C /opt/devkitpro ;;
+              *.tar.bz2) sudo tar -xjf /tmp/devkitppc.archive -C /opt/devkitpro ;;
+              *.tar.zst) sudo tar --zstd -xf /tmp/devkitppc.archive -C /opt/devkitpro ;;
+              *.tar.gz)  sudo tar -xzf /tmp/devkitppc.archive -C /opt/devkitpro ;;
+            esac
+
+            if [ ! -f "$DEVKITPPC/base_rules" ]; then
+              FOUND_RULES=$(find /opt/devkitpro -name "base_rules" 2>/dev/null | head -n 1 || true)
+              echo "Found base_rules at: $FOUND_RULES"
+              if [ -n "$FOUND_RULES" ]; then
+                SRC_DIR=$(dirname "$FOUND_RULES")
+                sudo mkdir -p "$DEVKITPPC"
+                sudo cp -r "$SRC_DIR"/* "$DEVKITPPC/"
+              fi
             fi
           fi
 
+          ls -la "$DEVKITPPC/base_rules"
+
           if [ ! -d "$DEVKITPRO/wut" ]; then
             echo "Cloning and installing wut..."
+            rm -rf /tmp/wut
             git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
             make -C /tmp/wut -j$(nproc)
             sudo -E make -C /tmp/wut install
@@ -92,6 +108,7 @@ jobs:
 
           if [ ! -d "$DEVKITPRO/wups" ]; then
             echo "Cloning and installing WiiUPluginSystem..."
+            rm -rf /tmp/WiiUPluginSystem
             git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
             make -C /tmp/WiiUPluginSystem -j$(nproc)
             sudo -E make -C /tmp/WiiUPluginSystem install
