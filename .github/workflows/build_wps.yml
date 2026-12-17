@@ -15,15 +15,20 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install host build and extraction dependencies
+      - name: Install host build dependencies for devkitPPC
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git curl wget unzip p7zip-full bzip2 xz-utils zstd pkg-config
+          sudo apt-get install -y \
+            build-essential bison flex texinfo libgmp-dev libmpfr-dev libmpc-dev \
+            libisl-dev zlib1g-dev libzstd-dev liblzma-dev libbz2-dev \
+            git curl wget unzip p7zip-full pkg-config python3 file
 
-      - name: Setup devkitPro and devkitPPC from split archive
+      - name: Build and install devkitPPC from buildscripts
         run: |
           set -e
           sudo mkdir -p /opt/devkitpro
+          sudo chown -R "$USER":"$USER" /opt/devkitpro
+
           echo "DEVKITPRO=/opt/devkitpro" >> $GITHUB_ENV
           echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> $GITHUB_ENV
           echo "/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin" >> $GITHUB_PATH
@@ -32,36 +37,26 @@ jobs:
           export DEVKITPPC=/opt/devkitpro/devkitPPC
           export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
 
-          if ls deps/devkitppc_part_* >/dev/null 2>&1; then
-            echo "Joining split archive from deps/devkitppc_part_*"
-            ls -lh deps/devkitppc_part_*
-            cat deps/devkitppc_part_* > /tmp/devkitppc.pkg.tar.zst
-            ls -lh /tmp/devkitppc.pkg.tar.zst
-            file /tmp/devkitppc.pkg.tar.zst || true
+          rm -rf /tmp/buildscripts
+          git clone --recursive https://github.com/devkitPro/buildscripts.git /tmp/buildscripts
 
-            sudo tar --zstd -xf /tmp/devkitppc.pkg.tar.zst -C /opt/devkitpro 2>/dev/null \
-              || sudo tar -xJf /tmp/devkitppc.pkg.tar.zst -C /opt/devkitpro 2>/dev/null \
-              || sudo tar -xzf /tmp/devkitppc.pkg.tar.zst -C /opt/devkitpro 2>/dev/null \
-              || true
+          echo "=== Listing scripts in /tmp/buildscripts ==="
+          find /tmp/buildscripts -maxdepth 3 -type f \( -name "*.sh" -o -name "Makefile" \) | sort
+
+          cd /tmp/buildscripts
+          if [ -f ./dkppc/build.sh ]; then
+            ./dkppc/build.sh
+          elif [ -f ./build-devkitppc.sh ]; then
+            ./build-devkitppc.sh
+          else
+            SCRIPT=$(find . -maxdepth 3 -iname "*dkppc*build*.sh" -o -iname "*devkitppc*.sh" | head -n 1 || true)
+            echo "Detected script: $SCRIPT"
+            test -n "$SCRIPT"
+            chmod +x "$SCRIPT"
+            "$SCRIPT"
           fi
 
-          if [ ! -f "$DEVKITPPC/base_rules" ]; then
-            FOUND_RULES=$(find /opt/devkitpro -name "base_rules" 2>/dev/null | head -n 1 || true)
-            echo "Found base_rules at: $FOUND_RULES"
-            if [ -n "$FOUND_RULES" ]; then
-              SRC_DIR=$(dirname "$FOUND_RULES")
-              sudo mkdir -p "$DEVKITPPC"
-              sudo cp -r "$SRC_DIR"/* "$DEVKITPPC/"
-            fi
-          fi
-
-          if [ ! -f "$DEVKITPPC/base_rules" ]; then
-            echo "ERROR: base_rules not found in /opt/devkitpro."
-            find /opt/devkitpro -maxdepth 4 2>/dev/null || true
-            exit 1
-          fi
-
-          ls -la "$DEVKITPPC/base_rules"
+          find /opt/devkitpro -maxdepth 3 -ls
 
       - name: Build and install wut and WiiUPluginSystem (WUPS)
         run: |
