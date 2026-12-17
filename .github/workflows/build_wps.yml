@@ -23,15 +23,134 @@ jobs:
             libisl-dev zlib1g-dev libzstd-dev liblzma-dev libbz2-dev \
             git curl wget unzip p7zip-full bzip2 xz-utils pkg-config python3 file
 
-      - name: Inspect buildscripts for stage2 and newlib
+      - name: Build and install devkitPPC from buildscripts
         shell: bash
         run: |
           set -e
+          sudo mkdir -p /opt/devkitpro/devkitPPC
+          sudo chown -R "$USER":"$USER" /opt/devkitpro
+
+          echo "DEVKITPRO=/opt/devkitpro" >> $GITHUB_ENV
+          echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> $GITHUB_ENV
+          echo "/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin" >> $GITHUB_PATH
+
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+          export BUILD_DKPRO_PACKAGE=2
+          export MAKE="make -j$(nproc)"
+
           rm -rf /tmp/buildscripts
           git clone --recursive https://github.com/devkitPro/buildscripts.git /tmp/buildscripts
-          echo "=== START build-newlib.sh ==="
-          nl -ba /tmp/buildscripts/build-newlib.sh
-          echo "=== END build-newlib.sh ==="
-          echo "=== START build-gcc-stage2.sh ==="
-          nl -ba /tmp/buildscripts/build-gcc-stage2.sh
-          echo "=== END build-gcc-stage2.sh ==="
+          cd /tmp/buildscripts
+
+          echo "=== select_toolchain.sh ==="
+          nl -ba ./select_toolchain.sh || true
+
+          set -a
+          source ./select_toolchain.sh
+          set +a
+
+          export BUILDDIR=/tmp/buildscripts
+          export prefix="$DEVKITPPC"
+          export basedir="${basedir:-dkppc}"
+          export VERSION="${VERSION:-2}"
+
+          # 1. binutils
+          if [ ! -d "/tmp/buildscripts/binutils-${BINUTILS_VER}" ]; then
+            echo "Downloading binutils-${BINUTILS_VER}..."
+            curl -fSL "https://ftpmirror.gnu.org/gnu/binutils/binutils-${BINUTILS_VER}.tar.xz" -o /tmp/binutils.tar.xz \
+              || curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-${BINUTILS_VER}.tar.xz" -o /tmp/binutils.tar.xz
+            tar -xJf /tmp/binutils.tar.xz -C /tmp/buildscripts
+          fi
+          cd /tmp/buildscripts
+          echo "=== Running ./build-binutils.sh ==="
+          bash ./build-binutils.sh
+
+          # 2. gcc-stage1
+          if [ ! -d "/tmp/buildscripts/gcc-${GCC_VER}" ]; then
+            echo "Downloading gcc-${GCC_VER}..."
+            curl -fSL "https://ftpmirror.gnu.org/gnu/gcc/gcc-${GCC_VER}/gcc-${GCC_VER}.tar.xz" -o /tmp/gcc.tar.xz \
+              || curl -fSL "https://ftp.gnu.org/gnu/gcc/gcc-${GCC_VER}/gcc-${GCC_VER}.tar.xz" -o /tmp/gcc.tar.xz
+            echo "Extracting gcc-${GCC_VER}..."
+            tar -xJf /tmp/gcc.tar.xz -C /tmp/buildscripts
+          fi
+          if [ -f "/tmp/buildscripts/gcc-${GCC_VER}/contrib/download_prerequisites" ]; then
+            echo "Downloading GCC prerequisites..."
+            (cd "/tmp/buildscripts/gcc-${GCC_VER}" && ./contrib/download_prerequisites)
+          fi
+          cd /tmp/buildscripts
+          echo "=== Running ./build-gcc-stage1.sh ==="
+          bash ./build-gcc-stage1.sh
+
+          # 3. newlib
+          if [ ! -d "/tmp/buildscripts/newlib-${NEWLIB_VER}" ]; then
+            echo "Downloading newlib-${NEWLIB_VER}..."
+            curl -fSL "https://sourceware.org/pub/newlib/newlib-${NEWLIB_VER}.tar.gz" -o /tmp/newlib.tar.gz \
+              || curl -fSL "https://ftpmirror.gnu.org/gnu/newlib/newlib-${NEWLIB_VER}.tar.gz" -o /tmp/newlib.tar.gz
+            tar -xzf /tmp/newlib.tar.gz -C /tmp/buildscripts
+          fi
+          cd /tmp/buildscripts
+          echo "=== Running ./build-newlib.sh ==="
+          bash ./build-newlib.sh
+
+          # 4. gcc-stage2
+          cd /tmp/buildscripts
+          echo "=== Running ./build-gcc-stage2.sh ==="
+          bash ./build-gcc-stage2.sh
+
+          # 5. crtls & devkit
+          for s in ./build-crtls.sh ./build-devkit.sh; do
+            if [ -f "$s" ]; then
+              echo "=== Inspecting $s ==="
+              nl -ba "$s"
+              cd /tmp/buildscripts
+              echo "=== Running $s ==="
+              bash "$s"
+            fi
+          done
+
+          echo "=== Checking for base_rules ==="
+          find /opt/devkitpro /tmp/buildscripts -name "base_rules" 2>/dev/null || true
+
+      - name: Build and install wut and WiiUPluginSystem (WUPS)
+        shell: bash
+        run: |
+          set -e
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+
+          echo "Cloning and installing wut..."
+          rm -rf /tmp/wut
+          git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
+          make -C /tmp/wut -j$(nproc)
+          sudo -E make -C /tmp/wut install
+
+          echo "Cloning and installing WiiUPluginSystem..."
+          rm -rf /tmp/WiiUPluginSystem
+          git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
+          make -C /tmp/WiiUPluginSystem -j$(nproc)
+          sudo -E make -C /tmp/WiiUPluginSystem install
+
+      - name: Build plugin and locate output files
+        shell: bash
+        run: |
+          set -e
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+
+          make -j$(nproc)
+          echo "=== Generated files in workspace ==="
+          find . -maxdepth 5 \( -name "*.wps" -o -name "*.elf" -o -name "*.rpx" -o -name "*.wu" \) -ls || true
+
+      - name: Upload built artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: silverlight-lhold-build
+          path: |
+            **/*.wps
+            **/*.elf
+            **/*.rpx
+          if-no-files-found: warn
