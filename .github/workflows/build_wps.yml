@@ -22,16 +22,15 @@ jobs:
 
       - name: Install devkitPro pacman and wiiu-dev
         run: |
-          DEB_URL=$(curl -fsSL -A "Mozilla/5.0" https://github.com/devkitPro/pacman/releases/latest \
-            | grep -oE 'https://github\.com/devkitPro/pacman/releases/download/[^"[:space:]]+\.deb' \
+          RAW_MATCH=$(curl -fsSL -A "Mozilla/5.0" https://github.com/devkitPro/pacman/releases \
+            | grep -oE '(/[^"[:space:]]+\.deb|https://[^"[:space:]]+\.deb)' \
             | head -n 1 || true)
 
-          if [ -z "$DEB_URL" ]; then
-            DEB_URL=$(curl -fsSL -A "Mozilla/5.0" https://github.com/devkitPro/pacman/releases \
-              | grep -oE '/devkitPro/pacman/releases/download/[^"[:space:]]+\.deb' \
-              | head -n 1 \
-              | sed 's|^|https://github.com|')
-          fi
+          case "$RAW_MATCH" in
+            https://*) DEB_URL="$RAW_MATCH" ;;
+            /*)        DEB_URL="https://github.com${RAW_MATCH}" ;;
+            *)         DEB_URL="" ;;
+          esac
 
           echo "Resolved DEB_URL: $DEB_URL"
           test -n "$DEB_URL"
