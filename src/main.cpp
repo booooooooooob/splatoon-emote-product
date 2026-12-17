@@ -4,6 +4,12 @@
 #include <vpad/input.h>
 #include <coreinit/debug.h>
 
+WUPS_PLUGIN_NAME("Silverlight L Hold");
+WUPS_PLUGIN_AUTHOR("LocalDev");
+WUPS_PLUGIN_VERSION("0.1");
+WUPS_PLUGIN_DESCRIPTION("Splatoon L button camera lock-on test");
+WUPS_PLUGIN_LICENSE("GPL");
+
 static bool s_lockOnActive = false;
 static bool s_prevLHeld = false;
 
@@ -31,12 +37,10 @@ DECL_FUNCTION(int32_t, VPADRead, VPADChan chan, VPADStatus *buffers, uint32_t co
             OSReport("[Silverlight] L released -> Lock-On OFF\n");
         }
 
-        if (currentLHeld) {
-            // L ボタンを押し続けている間（ホールド中）の処理をここに書く
-        }
-
         s_prevLHeld = currentLHeld;
     }
 
     return res;
 }
+
+WUPS_MUST_REPLACE(VPADRead, WUPS_LOADER_LIBRARY_VPAD, VPADRead);
