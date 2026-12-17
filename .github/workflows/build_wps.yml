@@ -44,11 +44,15 @@ jobs:
           git clone --recursive https://github.com/devkitPro/buildscripts.git /tmp/buildscripts
           cd /tmp/buildscripts
 
+          echo "=== build-gcc-stage1.sh ==="
+          nl -ba ./build-gcc-stage1.sh
+
           set -a
           source ./select_toolchain.sh
           set +a
 
           export prefix="$DEVKITPPC"
+          export basedir="${basedir:-dkppc}"
 
           # 1. binutils
           if [ ! -d "/tmp/buildscripts/binutils-${BINUTILS_VER}" ]; then
@@ -61,18 +65,21 @@ jobs:
           echo "=== Running ./build-binutils.sh ==="
           bash ./build-binutils.sh
 
-          # 2. gcc-stage1 (GCC ソースが必要)
+          # 2. gcc-stage1
           if [ ! -d "/tmp/buildscripts/gcc-${GCC_VER}" ]; then
             echo "Downloading gcc-${GCC_VER}..."
             curl -fSL "https://ftpmirror.gnu.org/gnu/gcc/gcc-${GCC_VER}/gcc-${GCC_VER}.tar.xz" -o /tmp/gcc.tar.xz \
               || curl -fSL "https://ftp.gnu.org/gnu/gcc/gcc-${GCC_VER}/gcc-${GCC_VER}.tar.xz" -o /tmp/gcc.tar.xz
+            echo "Extracting gcc-${GCC_VER}..."
             tar -xJf /tmp/gcc.tar.xz -C /tmp/buildscripts
           fi
+          ls -ld "/tmp/buildscripts/gcc-${GCC_VER}"
+
           cd /tmp/buildscripts
           echo "=== Running ./build-gcc-stage1.sh ==="
           bash ./build-gcc-stage1.sh
 
-          # 3. newlib (newlib ソースが必要)
+          # 3. newlib
           if [ ! -d "/tmp/buildscripts/newlib-${NEWLIB_VER}" ]; then
             echo "Downloading newlib-${NEWLIB_VER}..."
             curl -fSL "https://sourceware.org/pub/newlib/newlib-${NEWLIB_VER}.tar.gz" -o /tmp/newlib.tar.gz \
