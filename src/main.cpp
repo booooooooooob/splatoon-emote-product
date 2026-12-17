@@ -11,11 +11,8 @@ WUPS_PLUGIN_AUTHOR("LocalDev");
 WUPS_PLUGIN_VERSION("0.1");
 WUPS_PLUGIN_DESCRIPTION("Splatoon L button camera lock-on test");
 WUPS_PLUGIN_LICENSE("GPL");
-WUPS_USE_WUT_DEVOPTAB();
-WUPS_USE_WUT_MALLOC();
-WUPS_USE_WUT_NEWLIB();
-WUPS_USE_WUT_STDCPP();
 
+WUPS_USE_WUT_DEVOPTAB();
 
 static bool s_lockOnActive = false;
 static bool s_prevLHeld = false;
