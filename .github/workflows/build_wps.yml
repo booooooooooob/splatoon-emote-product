@@ -13,7 +13,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check environment and build WPS plugin
+      - name: Inspect project files and try build
         env:
           DEVKITPRO: ${{ github.workspace }}/.devkitpro
           DEVKITPPC: ${{ github.workspace }}/.devkitpro/devkitPPC
@@ -21,14 +21,14 @@ jobs:
           WUPS_ROOT: ${{ github.workspace }}/.devkitpro/wups
           PATH: ${{ github.workspace }}/.devkitpro/devkitPPC/bin:${{ github.workspace }}/.devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: |
-          echo "--- dns & network check ---"
-          cat /etc/resolv.conf 2>&1 || true
-          curl -I -sS --max-time 10 https://github.com/ 2>&1 || true
-          curl -I -sS --max-time 10 https://packages.devkitpro.org/ 2>&1 || true
+          echo "--- Makefile ---"
+          nl -ba Makefile || cat Makefile
 
-          echo "--- workspace & notif search ---"
-          ls -la "${{ github.workspace }}"
-          find "${{ github.workspace }}" -iname "*notif*" -o -name "base_rules" -o -name "wut_rules" -o -name "wups_rules" 2>/dev/null || true
+          echo "--- include & src files ---"
+          find include src -maxdepth 3 -type f 2>/dev/null || true
+
+          echo "--- notif in repo ---"
+          grep -rn -i "notif" include src Makefile 2>/dev/null || true
 
           echo "--- build ---"
           make -j"$(nproc)"
