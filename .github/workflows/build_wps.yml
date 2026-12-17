@@ -48,22 +48,67 @@ jobs:
           source ./select_toolchain.sh
           set +a
 
-          # build-binutils.sh が参照する prefix と MAKE を明示設定
           export prefix="$DEVKITPPC"
 
+          # 1. binutils
           if [ ! -d "/tmp/buildscripts/binutils-${BINUTILS_VER}" ]; then
             echo "Downloading binutils-${BINUTILS_VER}..."
             curl -fSL "https://ftpmirror.gnu.org/gnu/binutils/binutils-${BINUTILS_VER}.tar.xz" -o /tmp/binutils.tar.xz \
               || curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-${BINUTILS_VER}.tar.xz" -o /tmp/binutils.tar.xz
             tar -xJf /tmp/binutils.tar.xz -C /tmp/buildscripts
           fi
-
           cd /tmp/buildscripts
           echo "=== Running ./build-binutils.sh ==="
           bash ./build-binutils.sh
 
-          echo "=== Installed binutils binaries ==="
-          ls -la "$DEVKITPPC/bin" || true
+          # 2. gcc-stage1 (GCC ソースが必要)
+          if [ ! -d "/tmp/buildscripts/gcc-${GCC_VER}" ]; then
+            echo "Downloading gcc-${GCC_VER}..."
+            curl -fSL "https://ftpmirror.gnu.org/gnu/gcc/gcc-${GCC_VER}/gcc-${GCC_VER}.tar.xz" -o /tmp/gcc.tar.xz \
+              || curl -fSL "https://ftp.gnu.org/gnu/gcc/gcc-${GCC_VER}/gcc-${GCC_VER}.tar.xz" -o /tmp/gcc.tar.xz
+            tar -xJf /tmp/gcc.tar.xz -C /tmp/buildscripts
+          fi
+          cd /tmp/buildscripts
+          echo "=== Running ./build-gcc-stage1.sh ==="
+          bash ./build-gcc-stage1.sh
+
+          # 3. newlib (newlib ソースが必要)
+          if [ ! -d "/tmp/buildscripts/newlib-${NEWLIB_VER}" ]; then
+            echo "Downloading newlib-${NEWLIB_VER}..."
+            curl -fSL "https://sourceware.org/pub/newlib/newlib-${NEWLIB_VER}.tar.gz" -o /tmp/newlib.tar.gz \
+              || curl -fSL "https://ftpmirror.gnu.org/gnu/newlib/newlib-${NEWLIB_VER}.tar.gz" -o /tmp/newlib.tar.gz
+            tar -xzf /tmp/newlib.tar.gz -C /tmp/buildscripts
+          fi
+          cd /tmp/buildscripts
+          echo "=== Running ./build-newlib.sh ==="
+          bash ./build-newlib.sh
+
+          # 4. gcc-stage2
+          cd /tmp/buildscripts
+          echo "=== Running ./build-gcc-stage2.sh ==="
+          bash ./build-gcc-stage2.sh
+
+          # 5. crtls & devkit
+          for s in ./build-crtls.sh ./build-devkit.sh; do
+            if [ -f "$s" ]; then
+              cd /tmp/buildscripts
+              echo "=== Running $s ==="
+              bash "$s" || { echo "Script $s exited with status $?"; cat "$s"; exit 1; }
+            fi
+          done
+
+          echo "=== Checking for base_rules ==="
+          find /opt/devkitpro /tmp/buildscripts -name "base_rules" 2>/dev/null || true
+          if [ ! -f "$DEVKITPPC/base_rules" ]; then
+            FOUND_RULES=$(find /opt/devkitpro /tmp/buildscripts -name "base_rules" 2>/dev/null | head -n 1 || true)
+            if [ -n "$FOUND_RULES" ]; then
+              cp -r "$(dirname "$FOUND_RULES")"/* "$DEVKITPPC/"
+            else
+              echo "base_rules not found yet. Showing build-devkit.sh:"
+              cat ./build-devkit.sh || true
+              exit 1
+            fi
+          fi
 
       - name: Build and install wut and WiiUPluginSystem (WUPS)
         shell: bash
