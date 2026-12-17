@@ -39,9 +39,9 @@ jobs:
               make -C /tmp/wups -j"$(nproc)"
               make -C /tmp/wups install
 
-              echo "--- verify hooks.h & VPADControlMotor ---"
-              cat /opt/devkitpro/wups/include/wups/hooks.h
-              grep -rn -C 6 "VPADControlMotor" /opt/devkitpro/ || true
+              echo "--- verify symbols & sections ---"
+              powerpc-eabi-nm /workspace/silverlight_lhold.elf | grep -E "VPADRead|wups_load_|hooks" || true
+              powerpc-eabi-readelf -S /workspace/silverlight_lhold.wps | grep -E "load|hooks|\.data|\.text" || true
 
               cd /workspace
               make clean || true
