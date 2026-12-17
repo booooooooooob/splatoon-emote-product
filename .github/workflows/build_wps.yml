@@ -41,6 +41,7 @@ jobs:
 
               echo "--- verify wups headers & rules ---"
               ls -la /opt/devkitpro/wups/include/wups.h /opt/devkitpro/wups/share/wups_rules
+              cat /opt/devkitpro/wups/include/wups.h
               cat /opt/devkitpro/wups/include/wups/function_patching.h
 
               cd /workspace
