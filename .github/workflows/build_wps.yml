@@ -13,7 +13,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup wut and WUPS in workspace
+      - name: Setup devkitPPC, wut, and WUPS in workspace
         env:
           DEVKITPRO: ${{ github.workspace }}/.devkitpro
           DEVKITPPC: ${{ github.workspace }}/.devkitpro/devkitPPC
@@ -23,22 +23,39 @@ jobs:
         run: |
           set -e
           DKP_DIR="${{ github.workspace }}/.devkitpro"
-          mkdir -p "$DKP_DIR" "/tmp/wut-src" "/tmp/wups-src"
+          PPC_DIR="$DKP_DIR/devkitPPC"
+          mkdir -p "$PPC_DIR" "$DKP_DIR/wut" "/tmp/wut-src" "/tmp/wups-src" "/tmp/ppc-dl"
 
-          echo "--- clone wut ---"
+          echo "--- fetch devkitPPC release assets ---"
+          curl -sSL https://api.github.com/repos/devkitPro/devkitPPC/releases/latest \
+            | grep -oE '"browser_download_url": *"[^"]+"' \
+            | cut -d'"' -f4 || true
+
+          PPC_URL=$(curl -sSL https://api.github.com/repos/devkitPro/devkitPPC/releases/latest \
+            | grep -oE '"browser_download_url": *"[^"]+"' \
+            | cut -d'"' -f4 \
+            | grep -iE 'linux|x86_64|tar\.' \
+            | head -n 1 || true)
+
+          echo "PPC_URL=$PPC_URL"
+          if [ -n "$PPC_URL" ]; then
+            curl -sSL "$PPC_URL" -o /tmp/ppc-dl/ppc_archive
+            case "$PPC_URL" in
+              *.tar.xz) tar -xJf /tmp/ppc-dl/ppc_archive -C "$PPC_DIR" --strip-components=1 || tar -xJf /tmp/ppc-dl/ppc_archive -C "$PPC_DIR" ;;
+              *.tar.bz2) tar -xjf /tmp/ppc-dl/ppc_archive -C "$PPC_DIR" --strip-components=1 || tar -xjf /tmp/ppc-dl/ppc_archive -C "$PPC_DIR" ;;
+              *.tar.gz) tar -xzf /tmp/ppc-dl/ppc_archive -C "$PPC_DIR" --strip-components=1 || tar -xzf /tmp/ppc-dl/ppc_archive -C "$PPC_DIR" ;;
+              *.zip) unzip -q /tmp/ppc-dl/ppc_archive -d "$PPC_DIR" ;;
+            esac
+          fi
+
+          echo "--- check base_rules & powerpc-eabi-gcc ---"
+          find "$PPC_DIR" -name "base_rules" 2>/dev/null || true
+          command -v powerpc-eabi-gcc || find "$PPC_DIR" -name "powerpc-eabi-gcc" 2>/dev/null || true
+
+          echo "--- build & install wut ---"
           git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut-src
-          ls -la /tmp/wut-src
-          find /tmp/wut-src -name "wut_rules*" 2>/dev/null || true
-
-          echo "--- check powerpc-eabi-gcc ---"
-          command -v powerpc-eabi-gcc || echo "no powerpc-eabi-gcc"
-
-          echo "--- try build & install wut ---"
-          make -C /tmp/wut-src -j"$(nproc)" || true
-          make -C /tmp/wut-src install "DEVKITPRO=$DKP_DIR" || true
-
-          echo "--- check wut_rules in DKP_DIR ---"
-          find "$DKP_DIR" -name "wut_rules*" 2>/dev/null || true
+          make -C /tmp/wut-src -j"$(nproc)"
+          make -C /tmp/wut-src install "DEVKITPRO=$DKP_DIR"
 
           echo "--- build & install WUPS ---"
           git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/wups-src
