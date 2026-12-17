@@ -25,7 +25,7 @@ jobs:
             libfreeimage-dev libusb-dev libudev-dev libexpat1-dev mesa-common-dev \
             git curl wget unzip p7zip-full bzip2 xz-utils pkg-config python3 file
 
-      - name: Build and install devkitPPC via build-devkit.sh
+      - name: Prepare archives and run build-devkit.sh
         shell: bash
         run: |
           set -e
@@ -44,21 +44,34 @@ jobs:
           git clone --recursive https://github.com/devkitPro/buildscripts.git /tmp/buildscripts
           cd /tmp/buildscripts
 
-          echo "=== START build-devkit.sh ==="
-          nl -ba ./build-devkit.sh || true
-          echo "=== END build-devkit.sh ==="
-
-          echo "=== START build-crtls.sh ==="
-          nl -ba ./build-crtls.sh || true
-          echo "=== END build-crtls.sh ==="
-
           cp ./config.sh.sample ./config.sh
           sed -i 's/^BUILD_DKPRO_PACKAGE=.*/BUILD_DKPRO_PACKAGE=2/' ./config.sh
           sed -i 's/^BUILD_DKPRO_AUTOMATED=.*/BUILD_DKPRO_AUTOMATED=1/' ./config.sh
           sed -i 's/^GCC_DOWNLOAD_PREREQS=.*/GCC_DOWNLOAD_PREREQS=1/' ./config.sh
 
-          echo "=== Active config.sh ==="
-          grep -v '^#' ./config.sh | grep -v '^$' || true
+          # GitHub 側のリポジトリから devkitppc-crtls / devkitppc-rules を取得して tar.gz 化する試み
+          fetch_dkpro_repo_tarball() {
+            local repo="$1"
+            local out_tar="$2"
+            local tmp_dir="/tmp/dkpro_src_$$"
+            rm -rf "$tmp_dir"
+            if git clone --depth 1 "https://github.com/devkitPro/${repo}.git" "$tmp_dir" 2>/dev/null; then
+              tar -czf "$out_tar" -C "$tmp_dir" .
+              rm -rf "$tmp_dir"
+              return 0
+            fi
+            rm -rf "$tmp_dir"
+            return 1
+          }
+
+          if [ ! -f /tmp/buildscripts/devkitppc-crtls-1.0.0.tar.gz ]; then
+            fetch_dkpro_repo_tarball "devkitppc-crtls" /tmp/buildscripts/devkitppc-crtls-1.0.0.tar.gz || true
+          fi
+          if [ ! -f /tmp/buildscripts/devkitppc-rules-1.2.1.tar.gz ]; then
+            fetch_dkpro_repo_tarball "devkitppc-rules" /tmp/buildscripts/devkitppc-rules-1.2.1.tar.gz || true
+          fi
+
+          ls -lh /tmp/buildscripts/devkitppc-*.tar.gz 2>/dev/null || true
 
           ./build-devkit.sh
 
