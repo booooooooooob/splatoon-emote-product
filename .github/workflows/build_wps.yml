@@ -23,7 +23,7 @@ jobs:
             libisl-dev zlib1g-dev libzstd-dev liblzma-dev libbz2-dev \
             git curl wget unzip p7zip-full bzip2 xz-utils pkg-config python3 file
 
-      - name: Inspect and build devkitPPC from buildscripts
+      - name: Build and install devkitPPC from buildscripts
         shell: bash
         run: |
           set -e
@@ -37,42 +37,32 @@ jobs:
           export DEVKITPRO=/opt/devkitpro
           export DEVKITPPC=/opt/devkitpro/devkitPPC
           export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+          export BUILD_DKPRO_PACKAGE=2
 
           rm -rf /tmp/buildscripts
           git clone --recursive https://github.com/devkitPro/buildscripts.git /tmp/buildscripts
           cd /tmp/buildscripts
 
-          echo "=== All files in /tmp/buildscripts ==="
-          find . -maxdepth 3 -ls
+          echo "=== Patches and extra files in /tmp/buildscripts ==="
+          find . -maxdepth 3 -not -path '*/.*' -ls
 
-          echo "=== build-binutils.sh ==="
-          cat ./build-binutils.sh
-
-          echo "=== build-devkit.sh ==="
-          cat ./build-devkit.sh || true
-
-          export BUILD_DKPRO_PACKAGE=2
           set -a
           source ./select_toolchain.sh
           set +a
 
-          echo "=== Key toolchain variables ==="
-          env | grep -E 'BINUTILS|GCC|NEWLIB|basedir|package|target|toolchain|_prefix|DEVKIT' || true
+          # binutils ソースの取得と展開
+          if [ ! -d "/tmp/buildscripts/binutils-${BINUTILS_VER}" ]; then
+            echo "Downloading binutils-${BINUTILS_VER}..."
+            curl -fSL "https://ftpmirror.gnu.org/gnu/binutils/binutils-${BINUTILS_VER}.tar.xz" -o /tmp/binutils.tar.xz \
+              || curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-${BINUTILS_VER}.tar.xz" -o /tmp/binutils.tar.xz
+            tar -xJf /tmp/binutils.tar.xz -C /tmp/buildscripts
+          fi
 
-          for s in \
-            ./build-binutils.sh \
-            ./build-gcc-stage1.sh \
-            ./build-newlib.sh \
-            ./build-gcc-stage2.sh \
-            ./build-crtls.sh \
-            ./build-devkit.sh
-          do
-            if [ -f "$s" ]; then
-              cd /tmp/buildscripts
-              echo "=== Running $s (pwd=$(pwd)) ==="
-              bash "$s"
-            fi
-          done
+          ls -ld "/tmp/buildscripts/binutils-${BINUTILS_VER}"
+
+          cd /tmp/buildscripts
+          echo "=== Running ./build-binutils.sh ==="
+          bash ./build-binutils.sh
 
       - name: Build and install wut and WiiUPluginSystem (WUPS)
         shell: bash
