@@ -15,22 +15,91 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Inspect README, config.sh.sample, and newlib patch
+      - name: Install host build dependencies for devkitPPC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential autoconf automake bison flex texinfo \
+            libgmp-dev libmpfr-dev libmpc-dev libisl-dev \
+            zlib1g-dev libzstd-dev liblzma-dev libbz2-dev \
+            libfreeimage-dev libusb-dev libudev-dev libexpat1-dev mesa-common-dev \
+            git curl wget unzip p7zip-full bzip2 xz-utils pkg-config python3 file
+
+      - name: Build and install devkitPPC via build-devkit.sh
         shell: bash
         run: |
           set -e
+          sudo mkdir -p /opt/devkitpro
+          sudo chown -R "$USER":"$USER" /opt/devkitpro
+
+          echo "DEVKITPRO=/opt/devkitpro" >> $GITHUB_ENV
+          echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> $GITHUB_ENV
+          echo "/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin" >> $GITHUB_PATH
+
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+
           rm -rf /tmp/buildscripts
           git clone --recursive https://github.com/devkitPro/buildscripts.git /tmp/buildscripts
           cd /tmp/buildscripts
 
-          echo "=== START README.TXT ==="
-          cat ./README.TXT || true
-          echo "=== END README.TXT ==="
+          echo "=== START build-devkit.sh ==="
+          nl -ba ./build-devkit.sh || true
+          echo "=== END build-devkit.sh ==="
 
-          echo "=== START config.sh.sample ==="
-          cat ./config.sh.sample || true
-          echo "=== END config.sh.sample ==="
+          echo "=== START build-crtls.sh ==="
+          nl -ba ./build-crtls.sh || true
+          echo "=== END build-crtls.sh ==="
 
-          echo "=== START newlib-4.6.0.20260123-4.patch (first 120 lines) ==="
-          head -n 120 ./patches/newlib-4.6.0.20260123-4.patch || true
-          echo "=== END newlib-4.6.0.20260123-4.patch ==="
+          cp ./config.sh.sample ./config.sh
+          sed -i 's/^BUILD_DKPRO_PACKAGE=.*/BUILD_DKPRO_PACKAGE=2/' ./config.sh
+          sed -i 's/^BUILD_DKPRO_AUTOMATED=.*/BUILD_DKPRO_AUTOMATED=1/' ./config.sh
+          sed -i 's/^GCC_DOWNLOAD_PREREQS=.*/GCC_DOWNLOAD_PREREQS=1/' ./config.sh
+
+          echo "=== Active config.sh ==="
+          grep -v '^#' ./config.sh | grep -v '^$' || true
+
+          ./build-devkit.sh
+
+      - name: Build and install wut and WiiUPluginSystem (WUPS)
+        shell: bash
+        run: |
+          set -e
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+
+          echo "Cloning and installing wut..."
+          rm -rf /tmp/wut
+          git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
+          make -C /tmp/wut -j$(nproc)
+          sudo -E make -C /tmp/wut install
+
+          echo "Cloning and installing WiiUPluginSystem..."
+          rm -rf /tmp/WiiUPluginSystem
+          git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
+          make -C /tmp/WiiUPluginSystem -j$(nproc)
+          sudo -E make -C /tmp/WiiUPluginSystem install
+
+      - name: Build plugin and locate output files
+        shell: bash
+        run: |
+          set -e
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+
+          make -j$(nproc)
+          echo "=== Generated files in workspace ==="
+          find . -maxdepth 5 \( -name "*.wps" -o -name "*.elf" -o -name "*.rpx" -o -name "*.wu" \) -ls || true
+
+      - name: Upload built artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: silverlight-lhold-build
+          path: |
+            **/*.wps
+            **/*.elf
+            **/*.rpx
+          if-no-files-found: warn
