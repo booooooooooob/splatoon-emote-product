@@ -1,4 +1,4 @@
-name: Check WUPS & NotificationModule
+name: Inspect NotificationModule API and Project Code
 
 on:
   push:
@@ -6,32 +6,24 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  inspect:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Clone wut, WUPS, and NotificationModule from GitHub
-        env:
-          DEVKITPRO: ${{ github.workspace }}/.devkitpro
-          DEVKITPPC: ${{ github.workspace }}/.devkitpro/devkitPPC
-          WUT_ROOT: ${{ github.workspace }}/.devkitpro/wut
-          WUPS_ROOT: ${{ github.workspace }}/.devkitpro/wups
-          PATH: ${{ github.workspace }}/.devkitpro/devkitPPC/bin:${{ github.workspace }}/.devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      - name: Inspect NotificationModule export.h and project files
         run: |
           set -e
-          DKP_DIR="${{ github.workspace }}/.devkitpro"
-          mkdir -p "$DKP_DIR" "/tmp/src"
+          mkdir -p /tmp/src
+          git clone --depth 1 https://github.com/wiiu-env/NotificationModule.git /tmp/src/NotificationModule
 
-          echo "--- clone repositories ---"
-          git clone --depth 1 https://github.com/devkitPro/wut.git /tmp/src/wut
-          git clone --depth 1 --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/src/WiiUPluginSystem
-          git clone --depth 1 https://github.com/wiiu-env/NotificationModule.git /tmp/src/NotificationModule || true
+          echo "--- NotificationModule/src/export.h ---"
+          cat /tmp/src/NotificationModule/src/export.h
 
-          echo "--- check NotificationModule files ---"
-          find /tmp/src/NotificationModule -maxdepth 4 2>/dev/null || true
+          echo "--- include/vpad/input.h ---"
+          cat include/vpad/input.h 2>/dev/null || true
 
-          echo "--- check toolchain ---"
-          command -v powerpc-eabi-gcc || echo "powerpc-eabi-gcc not found (devkitPPC required to compile .wps)"
+          echo "--- src/main.cpp ---"
+          cat src/main.cpp 2>/dev/null || true
