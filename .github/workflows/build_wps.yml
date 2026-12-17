@@ -27,7 +27,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          sudo mkdir -p /opt/devkitpro
+          sudo mkdir -p /opt/devkitpro/devkitPPC
           sudo chown -R "$USER":"$USER" /opt/devkitpro
 
           echo "DEVKITPRO=/opt/devkitpro" >> $GITHUB_ENV
@@ -38,17 +38,18 @@ jobs:
           export DEVKITPPC=/opt/devkitpro/devkitPPC
           export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
           export BUILD_DKPRO_PACKAGE=2
+          export MAKE="make -j$(nproc)"
 
           rm -rf /tmp/buildscripts
           git clone --recursive https://github.com/devkitPro/buildscripts.git /tmp/buildscripts
           cd /tmp/buildscripts
 
-          echo "=== build-binutils.sh ==="
-          cat ./build-binutils.sh
-
           set -a
           source ./select_toolchain.sh
           set +a
+
+          # build-binutils.sh が参照する prefix と MAKE を明示設定
+          export prefix="$DEVKITPPC"
 
           if [ ! -d "/tmp/buildscripts/binutils-${BINUTILS_VER}" ]; then
             echo "Downloading binutils-${BINUTILS_VER}..."
@@ -60,6 +61,9 @@ jobs:
           cd /tmp/buildscripts
           echo "=== Running ./build-binutils.sh ==="
           bash ./build-binutils.sh
+
+          echo "=== Installed binutils binaries ==="
+          ls -la "$DEVKITPPC/bin" || true
 
       - name: Build and install wut and WiiUPluginSystem (WUPS)
         shell: bash
