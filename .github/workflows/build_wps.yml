@@ -39,10 +39,9 @@ jobs:
               make -C /tmp/wups -j"$(nproc)"
               make -C /tmp/wups install
 
-              echo "--- verify wups headers & rules ---"
-              ls -la /opt/devkitpro/wups/include/wups.h /opt/devkitpro/wups/share/wups_rules
-              cat /opt/devkitpro/wups/include/wups.h
-              cat /opt/devkitpro/wups/include/wups/function_patching.h
+              echo "--- verify hooks.h & VPADControlMotor ---"
+              cat /opt/devkitpro/wups/include/wups/hooks.h
+              grep -rn -C 6 "VPADControlMotor" /opt/devkitpro/ || true
 
               cd /workspace
               make clean || true
