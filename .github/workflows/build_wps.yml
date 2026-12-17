@@ -13,7 +13,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup devkitPPC, wut, and WUPS in workspace
+      - name: Check environment and build WPS plugin
         env:
           DEVKITPRO: ${{ github.workspace }}/.devkitpro
           DEVKITPPC: ${{ github.workspace }}/.devkitpro/devkitPPC
@@ -21,41 +21,14 @@ jobs:
           WUPS_ROOT: ${{ github.workspace }}/.devkitpro/wups
           PATH: ${{ github.workspace }}/.devkitpro/devkitPPC/bin:${{ github.workspace }}/.devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: |
-          set -e
-          DKP_DIR="${{ github.workspace }}/.devkitpro"
-          mkdir -p "$DKP_DIR" "/tmp/dkp-dl" "/tmp/wups-src"
+          echo "--- dns & network check ---"
+          cat /etc/resolv.conf 2>&1 || true
+          curl -I -sS --max-time 10 https://github.com/ 2>&1 || true
+          curl -I -sS --max-time 10 https://packages.devkitpro.org/ 2>&1 || true
 
-          echo "--- check curl & network ---"
-          curl -I -sS --max-time 15 https://packages.devkitpro.org/ || true
-          curl -I -sS --max-time 15 https://pacman.devkitpro.org/ || true
-          curl -I -sS --max-time 15 https://packages.devkitpro.org/devkitpro/ || true
+          echo "--- workspace & notif search ---"
+          ls -la "${{ github.workspace }}"
+          find "${{ github.workspace }}" -iname "*notif*" -o -name "base_rules" -o -name "wut_rules" -o -name "wups_rules" 2>/dev/null || true
 
-          echo "--- list candidate packages ---"
-          curl -sSL --max-time 20 https://packages.devkitpro.org/devkitpro/ \
-            | grep -oE 'href="[^"]+"' \
-            | sed 's/^href="//;s/"$//' \
-            | grep -iE 'devkitppc|wut|dkp' \
-            | head -n 30 || true
-
-          echo "--- check rules & compiler ---"
-          find "$DKP_DIR" \( -name "base_rules" -o -name "wut_rules" -o -name "powerpc-eabi-gcc" \) 2>/dev/null || true
-
-          echo "--- build & install WUPS ---"
-          git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/wups-src
-          make -C /tmp/wups-src -j"$(nproc)"
-          make -C /tmp/wups-src install "DEVKITPRO=$DKP_DIR"
-
-      - name: Search NotificationModule and build WPS plugin
-        env:
-          DEVKITPRO: ${{ github.workspace }}/.devkitpro
-          DEVKITPPC: ${{ github.workspace }}/.devkitpro/devkitPPC
-          WUT_ROOT: ${{ github.workspace }}/.devkitpro/wut
-          WUPS_ROOT: ${{ github.workspace }}/.devkitpro/wups
-          PATH: ${{ github.workspace }}/.devkitpro/devkitPPC/bin:${{ github.workspace }}/.devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-        run: |
-          echo "--- notif search ---"
-          find "${{ github.workspace }}/.devkitpro" -iname "*notif*" 2>/dev/null || true
-          echo "--- wups_rules check ---"
-          ls -la "${{ github.workspace }}/.devkitpro/wups/share/wups_rules"
           echo "--- build ---"
           make -j"$(nproc)"
