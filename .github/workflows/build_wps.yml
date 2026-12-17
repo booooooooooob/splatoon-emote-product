@@ -43,9 +43,8 @@ jobs:
               make clean || true
               make -j"$(nproc)"
 
-              echo "--- verify symbols & sections ---"
-              powerpc-eabi-nm /workspace/silverlight_lhold.elf | grep -E "VPADRead|wups_load_|hooks" || true
-              powerpc-eabi-readelf -S /workspace/silverlight_lhold.wps | grep -E "load|hooks|\.data|\.text" || true
+              echo "--- verify wps sections ---"
+              powerpc-eabi-readelf -S /workspace/silverlight_lhold.wps || true
 
               echo "--- built files ---"
               ls -lh /workspace/silverlight_lhold.wps /workspace/silverlight_lhold.elf /workspace/build/*
