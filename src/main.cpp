@@ -1,22 +1,25 @@
-#include <vpad/input.h>
+#include <stdint.h>
 #include <wups.h>
+#include <vpad/input.h>
 
-// ※お使いの WUPS バージョンの関数フック宣言マクロに合わせてください
+WUPS_PLUGIN_NAME("Silverlight L Hold Test");
+WUPS_PLUGIN_AUTHOR("LocalDev");
+WUPS_PLUGIN_VERSION("0.1");
+WUPS_PLUGIN_DESCRIPTION("Minimal test plugin");
+WUPS_PLUGIN_LICENSE("GPL");
+
 DECL_FUNCTION(int32_t, VPADRead, VPADChan chan, VPADStatus *buffers, uint32_t count, VPADReadError *error) {
-    int32_t result = real_VPADRead(chan, buffers, count, error);
+    int32_t res = real_VPADRead(chan, buffers, count, error);
 
-    if (result > 0 && buffers != NULL) {
-        for (int32_t i = 0; i < result; i++) {
-            VPADStatus *status = &buffers[i];
-
-            // L ボタンが押されている間だけカメラ入力を補正する
-            if (status->hold & VPAD_BUTTON_L) {
-                // まずはテスト用に右スティックXへ小さな値を設定してカメラが回るか確認
-                // （実運用では自機座標とターゲット座標の差分・角度差から算出する）
-                status->rightStick.x = 0.25f;
+    if (res > 0 && buffers != nullptr) {
+        for (int32_t i = 0; i < res; i++) {
+            if (buffers[i].hold & VPAD_BUTTON_L) {
+                // 最初は動作確認のため、何も変えずに素通しまたは小さなテスト値だけを入れる
             }
         }
     }
 
-    return result;
+    return res;
 }
+
+WUPS_MUST_OVERRIDE_FUNCTION(VPADRead, WUPS_LOADER_LIBRARY_VPAD, VPADRead);
