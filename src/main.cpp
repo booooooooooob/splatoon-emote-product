@@ -29,13 +29,13 @@ DECL_FUNCTION(int32_t, VPADRead, VPADChan chan, VPADStatus *buffers, uint32_t co
         bool lPressedNow = currentLHeld && !s_prevLHeld;
         bool lReleasedNow = !currentLHeld && s_prevLHeld;
 
-        if (lPressedNow) {
-            s_lockOnActive = true;
-            OSReport("[Silverlight] L pressed -> Lock-On ON\n");
-        } else if (lReleasedNow) {
-            s_lockOnActive = false;
-            OSReport("[Silverlight] L released -> Lock-On OFF\n");
-        }
+        // lPressedNow の中に入れてテストする例
+if (lPressedNow) {
+    s_lockOnActive = true;
+    static const uint8_t rumblePattern[] = { 0xFF, 0xFF, 0xFF, 0x00 };
+    VPADControlMotor(VPAD_CHAN_0, rumblePattern, sizeof(rumblePattern));
+}
+
 
         s_prevLHeld = currentLHeld;
     }
