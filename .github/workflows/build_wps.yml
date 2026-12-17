@@ -1,61 +1,22 @@
-name: Build Aroma WUPS Plugin (.wps)
+name: Build WPS Plugin
 
 on:
   push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
-      - name: Build wut, libwups, and plugin inside devkitPPC container
+      - name: Search for NotificationModule files
         run: |
-          set -euo pipefail
-          docker run --rm \
-            -v "${{ github.workspace }}:/workspace" \
-            -w /tmp/build_env \
-            devkitpro/devkitppc:latest \
-            bash -lc '
-              set -euo pipefail
-              export DEVKITPRO=/opt/devkitpro
-              export DEVKITPPC=/opt/devkitpro/devkitPPC
-              export PATH="$DEVKITPPC/bin:$PATH"
+          find /opt/devkitpro -iname "*notif*" 2>/dev/null || true
 
-              git clone --depth=1 https://github.com/devkitPro/wut.git /tmp/wut
-              make -C /tmp/wut -j"$(nproc)"
-              make -C /tmp/wut install
-
-              git clone --depth=1 https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/wups
-              make -C /tmp/wups -j"$(nproc)"
-              make -C /tmp/wups install
-
-              cd /workspace
-              make clean || true
-              make -j"$(nproc)"
-
-              echo "--- verify wps sections ---"
-              powerpc-eabi-readelf -S /workspace/silverlight_lhold.wps || true
-
-              echo "--- built files ---"
-              ls -lh /workspace/silverlight_lhold.wps /workspace/silverlight_lhold.elf /workspace/build/*
-            '
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-outputs
-          path: |
-            silverlight_lhold.wps
-            silverlight_lhold.elf
-            build/*
-          if-no-files-found: warn
+      - name: Build WPS plugin
+        run: |
+          make
