@@ -41,7 +41,7 @@ jobs:
 
               echo "--- verify wups headers & rules ---"
               ls -la /opt/devkitpro/wups/include/wups.h /opt/devkitpro/wups/share/wups_rules
-              cat /opt/devkitpro/wups/include/wups.h
+              grep -nE "#define.*(HOOK|OVERRIDE|FUNCTION|DECL_)" /opt/devkitpro/wups/include/wups.h || true
 
               cd /workspace
               make clean || true
