@@ -69,4 +69,13 @@ DECL_FUNCTION(int32_t, KPADRead, KPADChan chan, KPADStatus *data, uint32_t size,
 
         FILE *fp = fopen("sd:/kpad_hook_ok.txt", "w");
         if (fp != nullptr) {
-            fputs("
+            fputs("KPADRead hooked!\n", fp);
+            fclose(fp);
+        }
+    }
+
+    return res;
+}
+
+WUPS_MUST_REPLACE(VPADRead, WUPS_LOADER_LIBRARY_VPAD, VPADRead);
+WUPS_MUST_REPLACE(KPADRead, WUPS_LOADER_LIBRARY_PADSCORE, KPADRead);
