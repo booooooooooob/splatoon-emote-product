@@ -17,17 +17,17 @@ jobs:
         env:
           DEVKITPRO: /opt/devkitpro
           DEVKITPPC: /opt/devkitpro/devkitPPC
-          PATH: /opt/devkitpro/devkitPPC/bin:/opt/devkitpro/tools/bin:${{ env.PATH }}
+          PATH: /opt/devkitpro/devkitPPC/bin:/opt/devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: |
           echo "--- env check ---"
-          id
-          command -v apt-get || true
-          command -v pacman || true
-          ls -la /opt/devkitpro || true
+          echo "PATH=$PATH"
+          ls -la /usr/bin /opt/devkitpro 2>&1 || true
           echo "--- install make ---"
           if command -v make >/dev/null 2>&1; then
-            echo "make already installed"
+            echo "make found at: $(command -v make)"
           elif command -v apt-get >/dev/null 2>&1; then
             apt-get update && apt-get install -y make
+          elif command -v pacman >/dev/null 2>&1; then
+            pacman -Sy --noconfirm make
           fi
           make
