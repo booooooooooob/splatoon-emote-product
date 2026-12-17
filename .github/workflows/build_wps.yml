@@ -1,4 +1,4 @@
-name: Build Wii U Plugin (.wps) from Split PKG
+name: Build Wii U Plugin (.wps)
 
 on:
   workflow_dispatch:
@@ -15,45 +15,105 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install build and extract dependencies
+      - name: Install host build and extraction dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential git curl wget xar cpio p7zip-full bzip2 xz-utils zstd pkg-config
 
-      - name: Join split .pkg and extract
+      - name: Join split .pkg and inspect extracted contents
         run: |
-          ls -lh deps/pkg_part_*
-          cat deps/pkg_part_* > /tmp/devkitpro-pacman-installer.pkg
-          ls -lh /tmp/devkitpro-pacman-installer.pkg
-
+          set -e
           mkdir -p /tmp/pkg_xar /tmp/pkg_root
-          xar -xf /tmp/devkitpro-pacman-installer.pkg -C /tmp/pkg_xar
-          find /tmp/pkg_xar -maxdepth 4 -ls
 
-          for p in $(find /tmp/pkg_xar -name "Payload"); do
-            echo "Extracting payload: $p"
-            (cd /tmp/pkg_root && zcat "$p" 2>/dev/null || bzcat "$p" 2>/dev/null || xzcat "$p" 2>/dev/null || cat "$p") | (cd /tmp/pkg_root && cpio -idm 2>/dev/null || true)
-          done
+          if ls deps/pkg_part_* >/dev/null 2>&1; then
+            echo "Joining split .pkg parts from deps/pkg_part_*"
+            ls -lh deps/pkg_part_*
+            cat deps/pkg_part_* > /tmp/devkitpro-pacman-installer.pkg
+          elif [ -f deps/devkitpro-pacman-installer.pkg ]; then
+            echo "Using single deps/devkitpro-pacman-installer.pkg"
+            cp deps/devkitpro-pacman-installer.pkg /tmp/devkitpro-pacman-installer.pkg
+          else
+            echo "No .pkg or split parts found in deps/"
+          fi
 
-          find /tmp/pkg_root -maxdepth 4 -ls
+          if [ -f /tmp/devkitpro-pacman-installer.pkg ]; then
+            ls -lh /tmp/devkitpro-pacman-installer.pkg
+            xar -xf /tmp/devkitpro-pacman-installer.pkg -C /tmp/pkg_xar || true
+            find /tmp/pkg_xar -maxdepth 4 -ls || true
 
-      - name: Check extracted binaries and build
+            for p in $(find /tmp/pkg_xar -name "Payload" 2>/dev/null || true); do
+              echo "Extracting payload: $p"
+              (cd /tmp/pkg_root && zcat "$p" 2>/dev/null || bzcat "$p" 2>/dev/null || xzcat "$p" 2>/dev/null || cat "$p") \
+                | (cd /tmp/pkg_root && cpio -idm 2>/dev/null || true)
+            done
+
+            find /tmp/pkg_root -maxdepth 4 -ls || true
+          fi
+
+      - name: Setup devkitPro, wut, and WiiUPluginSystem (WUPS)
         run: |
+          set -e
+          sudo mkdir -p /opt/devkitpro
+          echo "DEVKITPRO=/opt/devkitpro" >> $GITHUB_ENV
+          echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> $GITHUB_ENV
+          echo "/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin" >> $GITHUB_PATH
+
           export DEVKITPRO=/opt/devkitpro
           export DEVKITPPC=/opt/devkitpro/devkitPPC
           export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
 
           if [ -d /tmp/pkg_root/opt/devkitpro ]; then
-            sudo mkdir -p /opt/devkitpro
-            sudo cp -r /tmp/pkg_root/opt/devkitpro/* /opt/devkitpro/ 2>/dev/null || true
+            echo "Copying extracted /opt/devkitpro content"
+            sudo cp -rn /tmp/pkg_root/opt/devkitpro/* /opt/devkitpro/ 2>/dev/null || true
           fi
 
-          file /opt/devkitpro/pacman/bin/* /opt/devkitpro/devkitPPC/bin/* 2>/dev/null || true
-          make -j$(nproc) || true
+          if [ ! -x "$DEVKITPPC/bin/powerpc-eabi-gcc" ]; then
+            echo "Fetching devkitPPC release for Linux x86_64..."
+            DEVKITPPC_URL=$(curl -fsSL -A "Mozilla/5.0" https://api.github.com/repos/devkitPro/buildscripts/releases \
+              | grep -oE 'https://[^"[:space:]]*devkitppc[^"[:space:]]*linux[^"[:space:]]*\.(tar\.(xz|bz2|zst|gz))' \
+              | head -n 1 || true)
+            if [ -n "$DEVKITPPC_URL" ]; then
+              curl -fsSL -A "Mozilla/5.0" "$DEVKITPPC_URL" -o /tmp/devkitppc.archive
+              case "$DEVKITPPC_URL" in
+                *.tar.xz)  sudo tar -xJf /tmp/devkitppc.archive -C /opt/devkitpro ;;
+                *.tar.bz2) sudo tar -xjf /tmp/devkitppc.archive -C /opt/devkitpro ;;
+                *.tar.zst) sudo tar --zstd -xf /tmp/devkitppc.archive -C /opt/devkitpro ;;
+                *.tar.gz)  sudo tar -xzf /tmp/devkitppc.archive -C /opt/devkitpro ;;
+              esac
+            fi
+          fi
 
-      - name: Upload .wps artifact if built
+          if [ ! -d "$DEVKITPRO/wut" ]; then
+            echo "Cloning and installing wut..."
+            git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
+            make -C /tmp/wut -j$(nproc)
+            sudo -E make -C /tmp/wut install
+          fi
+
+          if [ ! -d "$DEVKITPRO/wups" ]; then
+            echo "Cloning and installing WiiUPluginSystem..."
+            git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
+            make -C /tmp/WiiUPluginSystem -j$(nproc)
+            sudo -E make -C /tmp/WiiUPluginSystem install
+          fi
+
+      - name: Build plugin and locate output files
+        run: |
+          set -e
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+
+          make -j$(nproc)
+          echo "=== Generated files in workspace ==="
+          find . -maxdepth 5 \( -name "*.wps" -o -name "*.elf" -o -name "*.rpx" -o -name "*.wu" \) -ls || true
+
+      - name: Upload built artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: silverlight-lhold-wps
-          path: "*.wps"
+          name: silverlight-lhold-build
+          path: |
+            **/*.wps
+            **/*.elf
+            **/*.rpx
           if-no-files-found: warn
