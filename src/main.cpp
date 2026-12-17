@@ -14,17 +14,15 @@ static bool s_lockOnActive = false;
 static bool s_prevLHeld = false;
 
 DECL_FUNCTION(int32_t, VPADRead, VPADChan chan, VPADStatus *buffers, uint32_t count, VPADReadError *error) {
-    int32_t res = real_VPADRead(chan, buffers, count, error);
+static bool s_testedOnce = false;
 
-    if (res > 0 && buffers != nullptr) {
-        bool currentLHeld = false;
+int32_t res = real_VPADRead(chan, buffers, count, error);
 
-        for (int32_t i = 0; i < res; i++) {
-            if ((buffers[i].hold & VPAD_BUTTON_L) != 0) {
-                currentLHeld = true;
-                break;
-            }
-        }
+if (!s_testedOnce) {
+    s_testedOnce = true;
+    static const uint8_t rumblePattern[] = { 0xFF, 0xFF, 0xFF, 0x00 };
+    VPADControlMotor(VPAD_CHAN_0, rumblePattern, sizeof(rumblePattern));
+}
 
         bool lPressedNow = currentLHeld && !s_prevLHeld;
         bool lReleasedNow = !currentLHeld && s_prevLHeld;
