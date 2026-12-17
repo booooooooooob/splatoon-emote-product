@@ -70,7 +70,6 @@ jobs:
             fetch_dkpro_repo_tarball "devkitppc-rules" /tmp/buildscripts/devkitppc-rules-1.2.1.tar.gz || true
           fi
 
-          # binutils-2.24.tar.bz2 を複数ミラーから取得
           if [ ! -s /tmp/buildscripts/binutils-2.24.tar.bz2 ]; then
             rm -f /tmp/buildscripts/binutils-2.24.tar.bz2
             curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-2.24.tar.bz2" -o /tmp/buildscripts/binutils-2.24.tar.bz2 \
@@ -79,7 +78,6 @@ jobs:
           fi
           ln -sf /tmp/buildscripts/binutils-2.24.tar.bz2 /tmp/buildscripts/binutils-2.24.tar.
 
-          # 主要アーカイブも別ミラーから取得可能なら事前配置
           if [ ! -s /tmp/buildscripts/binutils-2.47.tar.xz ]; then
             curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz" -o /tmp/buildscripts/binutils-2.47.tar.xz || true
           fi
@@ -89,8 +87,6 @@ jobs:
           if [ ! -s /tmp/buildscripts/newlib-4.6.0.20260123.tar.gz ]; then
             curl -fSL "https://sourceware.org/pub/newlib/newlib-4.6.0.20260123.tar.gz" -o /tmp/buildscripts/newlib-4.6.0.20260123.tar.gz || true
           fi
-
-          ls -lh /tmp/buildscripts/binutils-2.24* /tmp/buildscripts/*.tar.* 2>/dev/null || true
 
           ./build-devkit.sh
 
@@ -102,9 +98,29 @@ jobs:
           export DEVKITPPC=/opt/devkitpro/devkitPPC
           export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
 
-          echo "Cloning and installing wut..."
+          sudo mkdir -p /opt/devkitpro/tools/bin
+          sudo chown -R "$USER":"$USER" /opt/devkitpro/tools
+
+          echo "Cloning wut..."
           rm -rf /tmp/wut
           git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
+
+          echo "=== Inspecting /tmp/wut structure and rplimportgen ==="
+          ls -la /tmp/wut
+          find /tmp/wut -maxdepth 3 -iname "*rplimportgen*" -o -path "/tmp/wut/tools*" 2>/dev/null || true
+
+          if [ -d /tmp/wut/tools ]; then
+            find /tmp/wut/tools -maxdepth 2 -name "Makefile" -exec dirname {} \; | while read -r tdir; do
+              echo "Building tool in $tdir..."
+              make -C "$tdir" -j$(nproc) || true
+            done
+            find /tmp/wut/tools -type f -executable \( -name "*rpl*" -o -name "*wut*" \) -exec cp -f {} /opt/devkitpro/tools/bin/ \; 2>/dev/null || true
+          fi
+
+          echo "=== Checking rplimportgen in PATH ==="
+          which rplimportgen 2>/dev/null || find /opt/devkitpro /tmp/wut -name "rplimportgen*" 2>/dev/null || true
+
+          echo "Building and installing wut..."
           make -C /tmp/wut -j$(nproc)
           sudo -E make -C /tmp/wut install
 
