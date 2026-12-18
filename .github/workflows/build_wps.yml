@@ -42,9 +42,9 @@ jobs:
           path: |
             /opt/devkitpro
             /tmp/buildscripts
-          key: wiiu-dkpro-wut-wups-v5-${{ hashFiles('.github/workflows/build.yml') }}
+          key: wiiu-dkpro-wut-wups-v6-${{ hashFiles('.github/workflows/build.yml') }}
           restore-keys: |
-            wiiu-dkpro-wut-wups-v5-
+            wiiu-dkpro-wut-wups-v6-
 
       - name: Prepare archives and run build-devkit.sh
         if: steps.cache-dkpro.outputs.cache-hit != 'true'
@@ -160,15 +160,31 @@ jobs:
                       print(f"Removed -Werror from {target}")
           PY
 
-          grep -rn -- "-Werror" /tmp/wut/ || true
-
           echo "=== Building and installing wut ==="
           make -C /tmp/wut -j$(nproc)
           sudo env DEVKITPRO="$DEVKITPRO" DEVKITPPC="$DEVKITPPC" PATH="$PATH" make -C /tmp/wut install
 
-          echo "=== Building and installing WiiUPluginSystem ==="
+          echo "=== Cloning and patching WiiUPluginSystem ==="
           rm -rf /tmp/WiiUPluginSystem
           git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("/tmp/WiiUPluginSystem")
+          for path in root.rglob("*"):
+              if path.is_file() and (path.name in {"Makefile", "common_rules"} or path.suffix in {".mk", ".mak"}):
+                  try:
+                      orig = path.read_text()
+                  except UnicodeDecodeError:
+                      continue
+                  if "-Werror" in orig:
+                      path.write_text(orig.replace("-Werror", ""))
+                      print(f"Removed -Werror from {path}")
+          PY
+          grep -rn -- "-Werror" /tmp/WiiUPluginSystem/ || true
+
+          echo "=== Building and installing WiiUPluginSystem ==="
           make -C /tmp/WiiUPluginSystem -j$(nproc)
           sudo env DEVKITPRO="$DEVKITPRO" DEVKITPPC="$DEVKITPPC" PATH="$PATH" make -C /tmp/WiiUPluginSystem install
 
