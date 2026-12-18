@@ -42,9 +42,9 @@ jobs:
           path: |
             /opt/devkitpro
             /tmp/buildscripts
-          key: wiiu-dkpro-wut-wups-v1-${{ hashFiles('.github/workflows/build.yml') }}
+          key: wiiu-dkpro-wut-wups-v2-${{ hashFiles('.github/workflows/build.yml') }}
           restore-keys: |
-            wiiu-dkpro-wut-wups-v1-
+            wiiu-dkpro-wut-wups-v2-
 
       - name: Prepare archives and run build-devkit.sh
         if: steps.cache-dkpro.outputs.cache-hit != 'true'
@@ -136,17 +136,22 @@ jobs:
           rm -rf /tmp/wut
           git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
 
-          grep -rn "lock_try_acquire_recursive" /tmp/wut/libraries/wutnewlib/ || true
+          nl -ba /tmp/wut/libraries/wutnewlib/wut_thread.c | sed -n '110,130p' || true
           python3 - <<'PY'
+          import re
           from pathlib import Path
+
           path = Path("/tmp/wut/libraries/wutnewlib/wut_thread.c")
           text = path.read_text()
-          updated = text.replace(
-              "int32_t __SYSCALL(lock_try_acquire_recursive)",
-              "int __SYSCALL(lock_try_acquire_recursive)"
+          updated, count = re.subn(
+              r"\bint32_t(\s+__SYSCALL\s*\(\s*lock_try_acquire_recursive\s*\))",
+              r"int\1",
+              text,
           )
+          print(f"Replaced lock_try_acquire_recursive return type count: {count}")
           path.write_text(updated)
           PY
+          nl -ba /tmp/wut/libraries/wutnewlib/wut_thread.c | sed -n '115,123p' || true
 
           echo "=== Building and installing wut ==="
           make -C /tmp/wut -j$(nproc)
