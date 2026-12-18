@@ -42,9 +42,9 @@ jobs:
           path: |
             /opt/devkitpro
             /tmp/buildscripts
-          key: wiiu-dkpro-wut-wups-v6-${{ hashFiles('.github/workflows/build.yml') }}
+          key: wiiu-dkpro-wut-wups-v7-${{ hashFiles('.github/workflows/build.yml') }}
           restore-keys: |
-            wiiu-dkpro-wut-wups-v6-
+            wiiu-dkpro-wut-wups-v7-
 
       - name: Prepare archives and run build-devkit.sh
         if: steps.cache-dkpro.outputs.cache-hit != 'true'
@@ -169,6 +169,7 @@ jobs:
           git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
 
           python3 - <<'PY'
+          import re
           from pathlib import Path
 
           root = Path("/tmp/WiiUPluginSystem")
@@ -181,8 +182,19 @@ jobs:
                   if "-Werror" in orig:
                       path.write_text(orig.replace("-Werror", ""))
                       print(f"Removed -Werror from {path}")
+
+          hdr = root / "include/wups/config/WUPSConfigItemMultipleValues.h"
+          if hdr.exists():
+              text = hdr.read_text()
+              # WUPSConfigItemMultipleValues_Create / AddToCategory の第4引数 (int -> int32_t)
+              updated, count = re.subn(
+                  r"(WUPSConfigItemMultipleValues_(?:Create|AddToCategory)\s*\(\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*)\bint\b",
+                  r"\1int32_t",
+                  text,
+              )
+              print(f"Patched WUPSConfigItemMultipleValues.h signatures count: {count}")
+              hdr.write_text(updated)
           PY
-          grep -rn -- "-Werror" /tmp/WiiUPluginSystem/ || true
 
           echo "=== Building and installing WiiUPluginSystem ==="
           make -C /tmp/WiiUPluginSystem -j$(nproc)
