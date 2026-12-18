@@ -25,8 +25,8 @@ jobs:
           file: ./Dockerfile.wups
           load: true
           tags: local/wiiu-plugin-builder:dev
-          cache-from: type=gha,scope=wups-base
-          cache-to: type=gha,mode=max,scope=wups-base
+          cache-from: type=gha,scope=wups-notif-v1
+          cache-to: type=gha,mode=max,scope=wups-notif-v1
 
       - name: Build plugin (.wps)
         run: |
@@ -43,11 +43,11 @@ jobs:
               echo "=== find notifications.h ==="
               find /opt/devkitpro -name "notifications.h" 2>/dev/null || true
 
-              echo "=== wups dir ==="
-              find /opt/devkitpro/wups -maxdepth 4 2>/dev/null || true
+              echo "=== check wups.h ==="
+              test -f /opt/devkitpro/wups/include/wups.h
 
-              echo "=== Makefile includes ==="
-              grep -nE "INCLUDE|LIBDIRS|LIBS|WUPS|WUT" Makefile || true
+              echo "=== check include/lib flags ==="
+              make -n -C build -f "$(pwd)/Makefile" 2>&1 | grep -E "wups|wums|wut|-I" | head -n 5 || true
 
               make clean || true
               make -j"$(nproc)"
