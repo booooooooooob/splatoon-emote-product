@@ -42,9 +42,9 @@ jobs:
           path: |
             /opt/devkitpro
             /tmp/buildscripts
-          key: wiiu-dkpro-wut-wups-v3-${{ hashFiles('.github/workflows/build.yml') }}
+          key: wiiu-dkpro-wut-wups-v4-${{ hashFiles('.github/workflows/build.yml') }}
           restore-keys: |
-            wiiu-dkpro-wut-wups-v3-
+            wiiu-dkpro-wut-wups-v4-
 
       - name: Prepare archives and run build-devkit.sh
         if: steps.cache-dkpro.outputs.cache-hit != 'true'
@@ -112,7 +112,7 @@ jobs:
           set -e
           export DEVKITPRO=/opt/devkitpro
           export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:$PATH
+          export PATH=/opt/devkitpro/tools/bin:$DEVKITPPC/bin:$PATH
 
           sudo mkdir -p /opt/devkitpro/tools/bin
           sudo chown -R "$USER":"$USER" /opt/devkitpro/tools
@@ -160,8 +160,10 @@ jobs:
                       print(f"Removed -Werror from {target}")
           PY
 
+          grep -rn -- "-Werror" /tmp/wut/ || true
+
           echo "=== Building and installing wut ==="
-          make -C /tmp/wut -j$(nproc) CFLAGS="-Wno-error" CXXFLAGS="-Wno-error"
+          make -C /tmp/wut -j$(nproc)
           sudo -E make -C /tmp/wut install
 
           echo "=== Building and installing WiiUPluginSystem ==="
