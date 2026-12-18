@@ -1,3 +1,41 @@
+FROM ghcr.io/wiiu-env/wiiupluginsystem:latest AS wups-src
+FROM ghcr.io/wiiu-env/notificationmodule:latest AS notif-src
+
 FROM devkitpro/devkitppc:latest
-COPY --from=ghcr.io/wiiu-env/wiiupluginsystem:latest /artifacts $DEVKITPRO
+
+ENV DEVKITPRO=/opt/devkitpro
+ENV DEVKITPPC=/opt/devkitpro/devkitPPC
+ENV PATH="/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:${PATH}"
+
 WORKDIR /project
+
+# wiiupluginsystem の成果物を配置
+COPY --from=wups-src /artifacts /tmp/wups_artifacts
+RUN set -eux; \
+    if [ -d /tmp/wups_artifacts/wups ]; then \
+      mkdir -p "${DEVKITPRO}/wups"; \
+      cp -r /tmp/wups_artifacts/wups/* "${DEVKITPRO}/wups/"; \
+    else \
+      cp -r /tmp/wups_artifacts/* "${DEVKITPRO}/"; \
+    fi; \
+    rm -rf /tmp/wups_artifacts
+
+# NotificationModule の成果物を配置
+COPY --from=notif-src /artifacts /tmp/notif_artifacts
+RUN set -eux; \
+    if [ -d /tmp/notif_artifacts/wups ]; then \
+      mkdir -p "${DEVKITPRO}/wups"; \
+      cp -r /tmp/notif_artifacts/wups/* "${DEVKITPRO}/wups/"; \
+    fi; \
+    if [ -d /tmp/notif_artifacts/include ]; then \
+      mkdir -p "${DEVKITPRO}/wups/include"; \
+      cp -r /tmp/notif_artifacts/include/* "${DEVKITPRO}/wups/include/"; \
+    fi; \
+    if [ -d /tmp/notif_artifacts/lib ]; then \
+      mkdir -p "${DEVKITPRO}/wups/lib"; \
+      cp -r /tmp/notif_artifacts/lib/* "${DEVKITPRO}/wups/lib/"; \
+    fi; \
+    if [ ! -d /tmp/notif_artifacts/wups ] && [ ! -d /tmp/notif_artifacts/include ] && [ ! -d /tmp/notif_artifacts/lib ]; then \
+      cp -r /tmp/notif_artifacts/* "${DEVKITPRO}/"; \
+    fi; \
+    rm -rf /tmp/notif_artifacts
