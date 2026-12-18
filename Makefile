@@ -38,10 +38,17 @@ else
 	export LD	:=	$(CXX)
 endif
 
+LIBDIRS		:=	$(PORTLIBS) $(WUPS_ROOT) $(WUMS_ROOT) $(WUT_ROOT)
+
+export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
+			$(foreach dir,$(LIBDIRS),-I$(dir)/include)
+
+export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+
 ARCH		:=	-mcpu=750 -meabi -mhard-float
 
 CFLAGS		+=	$(INCLUDE) -D__WIIU__ -D__WUT__ -D__WUPS__ -O2 -Wall
-CXXFLAGS	+=	$(CFLAGS) -std=gnu++17
+CXXFLAGS	:=	$(CFLAGS) -std=gnu++17
 
 ASFLAGS		:=	-g $(ARCH)
 RPXSPECS	:=	-T $(WUT_ROOT)/share/rpx.ld
@@ -51,15 +58,8 @@ LDFLAGS		=	-g $(ARCH) $(RPXSPECS) -Wl,-Map,$(notdir $*.map) $(WUPSSPECS)
 
 LIBS		:=	-lnotifications -lwups -lwut
 
-LIBDIRS		:=	$(PORTLIBS) $(WUPS_ROOT) $(WUMS_ROOT) $(WUT_ROOT)
-
 export OFILES	:=	$(addsuffix .o,$(BINFILES)) \
 			$(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
-
-export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
-			$(foreach dir,$(LIBDIRS),-I$(dir)/include)
-
-export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 
 export _PATH	:=	$(DEVKITPPC)/bin:$(PATH)
 
@@ -79,11 +79,11 @@ else
 
 $(OUTPUT)/%.o: %.cpp
 	@echo $(notdir $<)
-	@$(CXX) -MMD -MP -MF $(DEPSDIR)/$*.d $(CXXFLAGS) -c $< -o $@
+	@$(CXX) -MMD -MP -MF $(DEPSDIR)/$*.d $(INCLUDE) $(CXXFLAGS) -c $< -o $@
 
 $(OUTPUT)/%.o: %.c
 	@echo $(notdir $<)
-	@$(CC) -MMD -MP -MF $(DEPSDIR)/$*.d $(CFLAGS) -c $< -o $@
+	@$(CC) -MMD -MP -MF $(DEPSDIR)/$*.d $(INCLUDE) $(CFLAGS) -c $< -o $@
 
 $(OUTPUT)/%.o: %.s
 	@echo $(notdir $<)
