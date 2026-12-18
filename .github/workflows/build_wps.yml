@@ -39,16 +39,18 @@ jobs:
             bash -lc '
               set -euo pipefail
               export PATH="/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:${PATH}"
+
+              echo "=== find notifications.h ==="
+              find /opt/devkitpro -name "notifications.h" 2>/dev/null || true
+
+              echo "=== wups dir ==="
+              find /opt/devkitpro/wups -maxdepth 4 2>/dev/null || true
+
+              echo "=== Makefile includes ==="
+              grep -nE "INCLUDE|LIBDIRS|LIBS|WUPS|WUT" Makefile || true
+
               make clean || true
               make -j"$(nproc)"
-              echo "=== build dir ==="
-              ls -laR build 2>/dev/null || true
-              echo "=== wps / elf / map ==="
-              find . -maxdepth 4 \( -name "*.wps" -o -name "*.elf" -o -name "*.map" \) -ls
-              echo "=== header bytes ==="
-              for f in ./*.wps build/*.wps; do
-                [ -f "$f" ] && head -c 32 "$f" | od -tx1 -tc && echo ""
-              done
             '
 
       - name: Upload .wps artifact
