@@ -18,28 +18,28 @@ RUN set -eux; \
     fi; \
     rm -rf /tmp/wups_artifacts
 
-# NotificationModule の最新リリース zip を GitHub API 経由で取得・展開
+# NotificationModule の最新リリースを取得・展開（失敗時はアセット一覧を表示）
 RUN set -eux; \
-    apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip jq && rm -rf /var/lib/apt/lists/*; \
-    ASSET_URL="$(curl -fsSL https://api.github.com/repos/wiiu-env/NotificationModule/releases/latest \
-      | jq -r '.assets[] | select(.name | test("wups|module|notif"; "i")) | .browser_download_url' \
-      | head -n 1)"; \
-    test -n "${ASSET_URL}"; \
-    curl -fsSL "${ASSET_URL}" -o /tmp/notif.zip; \
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip tar jq && rm -rf /var/lib/apt/lists/*; \
+    RELEASE_JSON="$(curl -fsSL https://api.github.com/repos/wiiu-env/NotificationModule/releases/latest)"; \
+    echo "$RELEASE_JSON" | jq -r '.assets[] | "\(.name)\t\(.browser_download_url)"'; \
+    ASSET_LINE="$(echo "$RELEASE_JSON" | jq -r '.assets[] | select(.name | test("notif|wups|module"; "i")) | "\(.name)\t\(.browser_download_url)"' | head -n 1)"; \
+    test -n "$ASSET_LINE"; \
+    ASSET_NAME="$(echo "$ASSET_LINE" | cut -f1)"; \
+    ASSET_URL="$(echo "$ASSET_LINE" | cut -f2)"; \
+    echo "Downloading: $ASSET_NAME -> $ASSET_URL"; \
+    curl -fsSL "$ASSET_URL" -o /tmp/notif_pkg; \
     mkdir -p /tmp/notif_extract; \
-    unzip -q /tmp/notif.zip -d /tmp/notif_extract; \
-    ls -laR /tmp/notif_extract; \
-    if [ -d /tmp/notif_extract/wups ]; then \
-      mkdir -p "${DEVKITPRO}/wups"; \
-      cp -r /tmp/notif_extract/wups/* "${DEVKITPRO}/wups/"; \
-    fi; \
-    if [ -d /tmp/notif_extract/include ]; then \
-      mkdir -p "${DEVKITPRO}/wups/include"; \
-      cp -r /tmp/notif_extract/include/* "${DEVKITPRO}/wups/include/"; \
-    fi; \
-    if [ -d /tmp/notif_extract/lib ]; then \
-      mkdir -p "${DEVKITPRO}/wups/lib"; \
-      cp -r /tmp/notif_extract/lib/* "${DEVKITPRO}/wups/lib/"; \
-    fi; \
+    case "$ASSET_NAME" in \
+      *.zip) unzip -q /tmp/notif_pkg -d /tmp/notif_extract ;; \
+      *.tar.gz|*.tgz) tar -xzf /tmp/notif_pkg -C /tmp/notif_extract ;; \
+      *) unzip -q /tmp/notif_pkg -d /tmp/notif_extract || tar -xf /tmp/notif_pkg -C /tmp/notif_extract ;; \
+    esac; \
+    find /tmp/notif_extract -maxdepth 5; \
+    HDR_DIR="$(find /tmp/notif_extract -path "*/notifications/notifications.h" -exec dirname {} \; | xargs -r dirname | head -n 1)"; \
+    test -n "$HDR_DIR"; \
+    mkdir -p "${DEVKITPRO}/wups/include"; \
+    cp -r "${HDR_DIR}/." "${DEVKITPRO}/wups/include/"; \
     find /tmp/notif_extract -name "*.a" -exec cp -v {} "${DEVKITPRO}/wups/lib/" \; || true; \
-    rm -rf /tmp/notif.zip /tmp/notif_extract
+    rm -rf /tmp/notif_pkg /tmp/notif_extract; \
+    test -f "${DEVKITPRO}/wups/include/notifications/notifications.h"
