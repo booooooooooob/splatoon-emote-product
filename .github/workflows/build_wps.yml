@@ -25,17 +25,32 @@ jobs:
             libfreeimage-dev libusb-dev libudev-dev libexpat1-dev mesa-common-dev \
             git curl wget unzip p7zip-full bzip2 xz-utils pkg-config python3 file
 
-      - name: Prepare archives and run build-devkit.sh
+      - name: Setup environment variables and PATH
         shell: bash
         run: |
-          set -e
-          sudo mkdir -p /opt/devkitpro
-          sudo chown -R "$USER":"$USER" /opt/devkitpro
+          sudo mkdir -p /opt/devkitpro /tmp/buildscripts
+          sudo chown -R "$USER":"$USER" /opt/devkitpro /tmp/buildscripts
 
           echo "DEVKITPRO=/opt/devkitpro" >> $GITHUB_ENV
           echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> $GITHUB_ENV
           echo "/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin" >> $GITHUB_PATH
 
+      - name: Restore cached devkitpro and source archives
+        id: cache-dkpro
+        uses: actions/cache@v4
+        with:
+          path: |
+            /opt/devkitpro
+            /tmp/buildscripts
+          key: wiiu-dkpro-wut-wups-v1-${{ hashFiles('.github/workflows/build.yml') }}
+          restore-keys: |
+            wiiu-dkpro-wut-wups-v1-
+
+      - name: Prepare archives and run build-devkit.sh
+        if: steps.cache-dkpro.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -e
           export DEVKITPRO=/opt/devkitpro
           export DEVKITPPC=/opt/devkitpro/devkitPPC
           export PATH=/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:$PATH
@@ -91,6 +106,7 @@ jobs:
           ./build-devkit.sh
 
       - name: Build and install wut-tools, wut, and WiiUPluginSystem (WUPS)
+        if: steps.cache-dkpro.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -e
@@ -116,9 +132,23 @@ jobs:
           echo "=== Checking rplimportgen in PATH ==="
           which rplimportgen
 
-          echo "=== Building and installing wut ==="
+          echo "=== Cloning and patching wut for lock_try_acquire_recursive signature ==="
           rm -rf /tmp/wut
           git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
+
+          grep -rn "lock_try_acquire_recursive" /tmp/wut/libraries/wutnewlib/ || true
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("/tmp/wut/libraries/wutnewlib/wut_thread.c")
+          text = path.read_text()
+          updated = text.replace(
+              "int32_t __SYSCALL(lock_try_acquire_recursive)",
+              "int __SYSCALL(lock_try_acquire_recursive)"
+          )
+          path.write_text(updated)
+          PY
+
+          echo "=== Building and installing wut ==="
           make -C /tmp/wut -j$(nproc)
           sudo -E make -C /tmp/wut install
 
@@ -127,6 +157,17 @@ jobs:
           git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
           make -C /tmp/WiiUPluginSystem -j$(nproc)
           sudo -E make -C /tmp/WiiUPluginSystem install
+
+      - name: Verify toolchain and wut/WUPS installation
+        shell: bash
+        run: |
+          set -e
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:$PATH
+
+          which rplimportgen
+          ls -la /opt/devkitpro
 
       - name: Build plugin and locate output files
         shell: bash
