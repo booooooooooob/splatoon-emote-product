@@ -39,11 +39,8 @@ jobs:
             bash -lc '
               set -euo pipefail
               export PATH="/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:${PATH}"
-              ls -la "${DEVKITPRO}/wups/share/"
-              echo "===== wups_rules ====="
-              sed -n '\''1,260p'\'' "${DEVKITPRO}/wups/share/wups_rules"
-              echo "===== link/wps lines ====="
-              grep -nE '\''LIBS|LDLIBS|LDFLAGS|LIBPATHS|\.wps|wps|elf|LD'\'' "${DEVKITPRO}/wups/share/wups_rules" || true
+              make -j"$(nproc)"
+              ls -la ./*.wps 2>/dev/null || find . -maxdepth 4 -name "*.wps" -ls
             '
 
       - name: Upload .wps artifact
