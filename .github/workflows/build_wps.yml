@@ -42,9 +42,9 @@ jobs:
           path: |
             /opt/devkitpro
             /tmp/buildscripts
-          key: wiiu-dkpro-wut-wups-v4-${{ hashFiles('.github/workflows/build.yml') }}
+          key: wiiu-dkpro-wut-wups-v5-${{ hashFiles('.github/workflows/build.yml') }}
           restore-keys: |
-            wiiu-dkpro-wut-wups-v4-
+            wiiu-dkpro-wut-wups-v5-
 
       - name: Prepare archives and run build-devkit.sh
         if: steps.cache-dkpro.outputs.cache-hit != 'true'
@@ -164,13 +164,13 @@ jobs:
 
           echo "=== Building and installing wut ==="
           make -C /tmp/wut -j$(nproc)
-          sudo -E make -C /tmp/wut install
+          sudo env DEVKITPRO="$DEVKITPRO" DEVKITPPC="$DEVKITPPC" PATH="$PATH" make -C /tmp/wut install
 
           echo "=== Building and installing WiiUPluginSystem ==="
           rm -rf /tmp/WiiUPluginSystem
           git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
           make -C /tmp/WiiUPluginSystem -j$(nproc)
-          sudo -E make -C /tmp/WiiUPluginSystem install
+          sudo env DEVKITPRO="$DEVKITPRO" DEVKITPPC="$DEVKITPPC" PATH="$PATH" make -C /tmp/WiiUPluginSystem install
 
       - name: Verify toolchain and wut/WUPS installation
         shell: bash
@@ -178,7 +178,7 @@ jobs:
           set -e
           export DEVKITPRO=/opt/devkitpro
           export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:$PATH
+          export PATH=/opt/devkitpro/tools/bin:$DEVKITPPC/bin:$PATH
 
           which rplimportgen
           ls -la /opt/devkitpro
@@ -189,7 +189,7 @@ jobs:
           set -e
           export DEVKITPRO=/opt/devkitpro
           export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:$PATH
+          export PATH=/opt/devkitpro/tools/bin:$DEVKITPPC/bin:$PATH
 
           make -j$(nproc)
           echo "=== Generated files in workspace ==="
