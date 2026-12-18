@@ -40,15 +40,15 @@ endif
 
 LIBDIRS		:=	$(PORTLIBS) $(WUPS_ROOT) $(WUMS_ROOT) $(WUT_ROOT)
 
-export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
+WUPS_INCLUDES	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
 			$(foreach dir,$(LIBDIRS),-I$(dir)/include)
 
-export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+WUPS_LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 
 ARCH		:=	-mcpu=750 -meabi -mhard-float
 
-CFLAGS		+=	$(INCLUDE) -D__WIIU__ -D__WUT__ -D__WUPS__ -O2 -Wall
-CXXFLAGS	:=	$(CFLAGS) -std=gnu++17
+CFLAGS		+=	-D__WIIU__ -D__WUT__ -D__WUPS__ -O2 -Wall
+CXXFLAGS	+=	$(CFLAGS) -std=gnu++17
 
 ASFLAGS		:=	-g $(ARCH)
 RPXSPECS	:=	-T $(WUT_ROOT)/share/rpx.ld
@@ -79,11 +79,11 @@ else
 
 $(OUTPUT)/%.o: %.cpp
 	@echo $(notdir $<)
-	@$(CXX) -MMD -MP -MF $(DEPSDIR)/$*.d $(INCLUDE) $(CXXFLAGS) -c $< -o $@
+	@$(CXX) -MMD -MP -MF $(DEPSDIR)/$*.d $(WUPS_INCLUDES) $(CXXFLAGS) -c $< -o $@
 
 $(OUTPUT)/%.o: %.c
 	@echo $(notdir $<)
-	@$(CC) -MMD -MP -MF $(DEPSDIR)/$*.d $(INCLUDE) $(CFLAGS) -c $< -o $@
+	@$(CC) -MMD -MP -MF $(DEPSDIR)/$*.d $(WUPS_INCLUDES) $(CFLAGS) -c $< -o $@
 
 $(OUTPUT)/%.o: %.s
 	@echo $(notdir $<)
@@ -95,7 +95,7 @@ $(OUTPUT)/%.o: %.*
 
 $(CURDIR)/$(TARGET).elf: $(OFILES)
 	@echo linking $(notdir $@)
-	@$(LD) $(LDFLAGS) $(OFILES) $(LIBPATHS) $(LIBS) -o $@
+	@$(LD) $(LDFLAGS) $(OFILES) $(WUPS_LIBPATHS) $(LIBS) -o $@
 
 $(CURDIR)/$(TARGET).wps: $(CURDIR)/$(TARGET).elf
 	@echo creating $(notdir $@)
