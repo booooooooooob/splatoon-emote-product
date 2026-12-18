@@ -1,4 +1,5 @@
-#include <cstdint>
+#include <stdint.h>
+#include <stdbool.h>
 #include <wups.h>
 #include <vpad/input.h>
 #include <coreinit/debug.h>
@@ -10,38 +11,62 @@ WUPS_PLUGIN_VERSION("0.1");
 WUPS_PLUGIN_AUTHOR("Silverlight");
 WUPS_PLUGIN_LICENSE("MIT");
 
-static bool s_loggedRead = false;
-static bool s_prevLHeld  = false;
+// プラグインはアプリを切り替えても常駐するので、状態は ON_APPLICATION_START でリセットする
+static bool s_loggedRead   = false;
+static bool s_prevLHeld    = false;
+static bool s_notifReady   = false;
 
 ON_APPLICATION_START() {
-    s_prevLHeld = false;
-    NotificationModuleResult res = NotificationModule_InitLibrary();
-    if (res != NOTIFICATION_MODULE_RESULT_SUCCESS) {
-        OSReport("[Silverlight] NotificationModule init failed: %d\n", res);
+    s_loggedRead = false;
+    s_prevLHeld  = false;
+
+    NotificationModuleStatus st = NotificationModule_InitLibrary();
+    s_notifReady = (st == NOTIFICATION_MODULE_RESULT_SUCCESS);
+    if (!s_notifReady) {
+        OSReport("[Silverlight] NotificationModule init failed: %s\n",
+                 NotificationModule_GetStatusStr(st));
     } else {
         NotificationModule_AddInfoNotification("Silverlight: APP_START");
     }
 }
 
 ON_APPLICATION_ENDS() {
-    NotificationModule_DeInitLibrary();
+    if (s_notifReady) {
+        NotificationModule_DeInitLibrary();
+        s_notifReady = false;
+    }
 }
 
 DECL_FUNCTION(int32_t, VPADRead, VPADChan chan, VPADStatus *buffers,
               uint32_t count, VPADReadError *error) {
     int32_t res = real_VPADRead(chan, buffers, count, error);
 
-    if (res > 0 && buffers != nullptr) {
+    if (res > 0 && buffers != nullptr && error != nullptr &&
+        *error == VPAD_READ_SUCCESS) {
         if (!s_loggedRead) {
             s_loggedRead = true;
-            NotificationModule_AddInfoNotification("Silverlight: VPADRead OK");
+            if (s_notifReady) {
+                NotificationModule_AddInfoNotification("Silverlight: VPADRead OK");
+            }
         }
 
-        bool lHeld = (buffers[0].hold & VPAD_BUTTON_L) != 0;
+        bool lHeld = false;
+        for (int32_t i = 0; i < res; i++) {
+            if ((buffers[i].hold & VPAD_BUTTON_L) != 0) {
+                lHeld = true;
+                break;
+            }
+        }
+
         if (lHeld && !s_prevLHeld) {
-            static const uint8_t rumblePattern[] = { 0xFF, 0xFF, 0x00 };
-            VPADControlMotor(chan, rumblePattern, sizeof(rumblePattern));
-            NotificationModule_AddInfoNotification("Silverlight: L pressed");
+            // pattern は必ず 15 バイト、length は「ビット数」（最大 120）
+            static const uint8_t rumblePattern[15] = {
+                0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+            VPADControlMotor(chan, rumblePattern, 120);
+            if (s_notifReady) {
+                NotificationModule_AddInfoNotification("Silverlight: L pressed");
+            }
         }
         s_prevLHeld = lHeld;
     }
