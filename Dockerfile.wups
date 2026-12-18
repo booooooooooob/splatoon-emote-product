@@ -1,4 +1,5 @@
 FROM ghcr.io/wiiu-env/wiiupluginsystem:latest AS wups-src
+FROM ghcr.io/wiiu-env/libnotifications:20260404 AS libnotif-src
 FROM devkitpro/devkitppc:latest
 
 ENV DEVKITPRO=/opt/devkitpro
@@ -18,39 +19,5 @@ RUN set -eux; \
     fi; \
     rm -rf /tmp/wups_artifacts
 
-# NotificationModule のリリース資産とヘッダ配置を調査（決め打ちを撤去）
-RUN set -eux; \
-    apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip tar jq file && rm -rf /var/lib/apt/lists/*; \
-    curl -fsSL -H "Accept: application/vnd.github+json" \
-      https://api.github.com/repos/wiiu-env/NotificationModule/releases/latest \
-      -o /tmp/release.json; \
-    echo "=== Release assets ==="; \
-    jq -r '.assets[] | "\(.name)\t\(.browser_download_url)"' /tmp/release.json; \
-    mkdir -p /tmp/notif_extract "${DEVKITPRO}/wups/include/notifications" "${DEVKITPRO}/wups/lib"; \
-    ASSET_URL="$(jq -r '.assets[0].browser_download_url // empty' /tmp/release.json)"; \
-    ASSET_NAME="$(jq -r '.assets[0].name // empty' /tmp/release.json)"; \
-    if [ -n "$ASSET_URL" ]; then \
-      echo "Trying first asset: $ASSET_NAME -> $ASSET_URL"; \
-      curl -fSL "$ASSET_URL" -o /tmp/notif_pkg; \
-      file /tmp/notif_pkg; \
-      case "$ASSET_NAME" in \
-        *.zip) unzip -q /tmp/notif_pkg -d /tmp/notif_extract ;; \
-        *.tar.gz|*.tgz) tar -xzf /tmp/notif_pkg -C /tmp/notif_extract ;; \
-        *) echo "Unsupported archive format: $ASSET_NAME" ;; \
-      esac; \
-      echo "=== Extracted files ==="; \
-      find /tmp/notif_extract -maxdepth 5 || true; \
-    fi; \
-    echo "=== Checking raw headers ==="; \
-    for branch in main master; do \
-      for path in include/notifications/notifications.h share/notifications.h notifications.h; do \
-        URL="https://raw.githubusercontent.com/wiiu-env/NotificationModule/${branch}/${path}"; \
-        CODE="$(curl -s -o /tmp/hdr.try -w '%{http_code}' "$URL" || true)"; \
-        echo "$CODE $URL"; \
-        if [ "$CODE" = "200" ] && grep -q "NotificationModule" /tmp/hdr.try; then \
-          cp /tmp/hdr.try "${DEVKITPRO}/wups/include/notifications/notifications.h"; \
-          break 2; \
-        fi; \
-      done; \
-    done; \
-    ls -la "${DEVKITPRO}/wups/include/notifications/"
+# libnotifications（ヘッダ・ライブラリ・WUMS側資材）を配置
+COPY --from=libnotif-src /artifacts /opt/devkitpro
