@@ -15,11 +15,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install host build dependencies for devkitPPC
+      - name: Install host build dependencies for devkitPPC and wut-tools
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential cmake autoconf automake bison flex texinfo \
+            build-essential cmake autoconf automake libtool bison flex texinfo \
             libgmp-dev libmpfr-dev libmpc-dev libisl-dev \
             zlib1g-dev libzstd-dev liblzma-dev libbz2-dev \
             libfreeimage-dev libusb-dev libudev-dev libexpat1-dev mesa-common-dev \
@@ -38,7 +38,7 @@ jobs:
 
           export DEVKITPRO=/opt/devkitpro
           export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
+          export PATH=/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:$PATH
 
           rm -rf /tmp/buildscripts
           git clone --recursive https://github.com/devkitPro/buildscripts.git /tmp/buildscripts
@@ -90,49 +90,39 @@ jobs:
 
           ./build-devkit.sh
 
-      - name: Build and install wut and WiiUPluginSystem (WUPS)
+      - name: Build and install wut-tools, wut, and WiiUPluginSystem (WUPS)
         shell: bash
         run: |
           set -e
           export DEVKITPRO=/opt/devkitpro
           export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=/opt/devkitpro/tools/bin:$DEVKITPPC/bin:$PATH
+          export PATH=/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:$PATH
 
           sudo mkdir -p /opt/devkitpro/tools/bin
           sudo chown -R "$USER":"$USER" /opt/devkitpro/tools
 
-          echo "=== Cloning and inspecting devkitPro/wut-tools ==="
+          echo "=== Building and installing devkitPro/wut-tools ==="
           rm -rf /tmp/wut-tools
           git clone --recursive https://github.com/devkitPro/wut-tools.git /tmp/wut-tools
-          ls -la /tmp/wut-tools
-          find /tmp/wut-tools -maxdepth 3 -not -path '*/.*'
+          cd /tmp/wut-tools
+          ./autogen.sh
+          ./configure --prefix=/opt/devkitpro/tools
+          make -j$(nproc)
+          make install
 
-          if [ -f /tmp/wut-tools/CMakeLists.txt ]; then
-            echo "Building wut-tools with CMake..."
-            cmake -B /tmp/wut-tools/build -S /tmp/wut-tools -DCMAKE_INSTALL_PREFIX=/opt/devkitpro/tools
-            cmake --build /tmp/wut-tools/build -j$(nproc)
-            cmake --install /tmp/wut-tools/build || true
-          fi
-
-          find /tmp/wut-tools -maxdepth 3 -name "Makefile" -exec dirname {} \; | while read -r mdir; do
-            echo "Trying make in $mdir..."
-            make -C "$mdir" -j$(nproc) || true
-          done
-
-          find /tmp/wut-tools /opt/devkitpro -type f \( -name "*rpl*" -o -name "*wut*" \) 2>/dev/null || true
           find /tmp/wut-tools -type f -executable -name "rplimportgen" -exec cp -f {} /opt/devkitpro/tools/bin/ \; 2>/dev/null || true
-          chmod +x /opt/devkitpro/tools/bin/rplimportgen 2>/dev/null || true
+          chmod +x /opt/devkitpro/tools/bin/rplimportgen
 
           echo "=== Checking rplimportgen in PATH ==="
           which rplimportgen
 
-          echo "Cloning and building wut..."
+          echo "=== Building and installing wut ==="
           rm -rf /tmp/wut
           git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
           make -C /tmp/wut -j$(nproc)
           sudo -E make -C /tmp/wut install
 
-          echo "Cloning and installing WiiUPluginSystem..."
+          echo "=== Building and installing WiiUPluginSystem ==="
           rm -rf /tmp/WiiUPluginSystem
           git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
           make -C /tmp/WiiUPluginSystem -j$(nproc)
@@ -144,7 +134,7 @@ jobs:
           set -e
           export DEVKITPRO=/opt/devkitpro
           export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=/opt/devkitpro/tools/bin:$DEVKITPPC/bin:$PATH
+          export PATH=/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:$PATH
 
           make -j$(nproc)
           echo "=== Generated files in workspace ==="
