@@ -18,35 +18,39 @@ RUN set -eux; \
     fi; \
     rm -rf /tmp/wups_artifacts
 
-# NotificationModule の最新リリース確認 + ヘッダ確保
+# NotificationModule のリリース資産とヘッダ配置を調査（決め打ちを撤去）
 RUN set -eux; \
     apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip tar jq file && rm -rf /var/lib/apt/lists/*; \
-    RELEASE_JSON="$(curl -fsSL -H "Accept: application/vnd.github+json" https://api.github.com/repos/wiiu-env/NotificationModule/releases/latest)"; \
-    echo "$RELEASE_JSON" | jq -r '.assets[] | "\(.name)\t\(.content_type)\t\(.browser_download_url)"'; \
-    ASSET_LINE="$(echo "$RELEASE_JSON" | jq -r '.assets[] | select(.name | test("\\.(zip|tar\\.gz|tgz)$"; "i")) | "\(.name)\t\(.browser_download_url)"' | head -n 1 || true)"; \
-    mkdir -p /tmp/notif_extract "${DEVKITPRO}/wups/include" "${DEVKITPRO}/wups/lib"; \
-    if [ -n "$ASSET_LINE" ]; then \
-      ASSET_NAME="$(echo "$ASSET_LINE" | cut -f1)"; \
-      ASSET_URL="$(echo "$ASSET_LINE" | cut -f2)"; \
-      echo "Downloading: $ASSET_NAME -> $ASSET_URL"; \
+    curl -fsSL -H "Accept: application/vnd.github+json" \
+      https://api.github.com/repos/wiiu-env/NotificationModule/releases/latest \
+      -o /tmp/release.json; \
+    echo "=== Release assets ==="; \
+    jq -r '.assets[] | "\(.name)\t\(.browser_download_url)"' /tmp/release.json; \
+    mkdir -p /tmp/notif_extract "${DEVKITPRO}/wups/include/notifications" "${DEVKITPRO}/wups/lib"; \
+    ASSET_URL="$(jq -r '.assets[0].browser_download_url // empty' /tmp/release.json)"; \
+    ASSET_NAME="$(jq -r '.assets[0].name // empty' /tmp/release.json)"; \
+    if [ -n "$ASSET_URL" ]; then \
+      echo "Trying first asset: $ASSET_NAME -> $ASSET_URL"; \
       curl -fSL "$ASSET_URL" -o /tmp/notif_pkg; \
       file /tmp/notif_pkg; \
       case "$ASSET_NAME" in \
         *.zip) unzip -q /tmp/notif_pkg -d /tmp/notif_extract ;; \
         *.tar.gz|*.tgz) tar -xzf /tmp/notif_pkg -C /tmp/notif_extract ;; \
+        *) echo "Unsupported archive format: $ASSET_NAME" ;; \
       esac; \
-      find /tmp/notif_extract -maxdepth 5; \
+      echo "=== Extracted files ==="; \
+      find /tmp/notif_extract -maxdepth 5 || true; \
     fi; \
-    HDR_SRC="$(find /tmp/notif_extract -path "*/notifications/notifications.h" | head -n 1 || true)"; \
-    if [ -n "$HDR_SRC" ]; then \
-      HDR_ROOT="$(dirname "$(dirname "$HDR_SRC")")"; \
-      cp -r "${HDR_ROOT}/." "${DEVKITPRO}/wups/include/"; \
-    else \
-      echo "Header not in release archive; fetching from wiiu-env/NotificationModule repo"; \
-      curl -fsSL "https://raw.githubusercontent.com/wiiu-env/NotificationModule/master/share/notifications.h" -o "${DEVKITPRO}/wups/include/notifications.h" || true; \
-      mkdir -p "${DEVKITPRO}/wups/include/notifications"; \
-      curl -fsSL "https://raw.githubusercontent.com/wiiu-env/NotificationModule/master/share/notifications.h" -o "${DEVKITPRO}/wups/include/notifications/notifications.h"; \
-    fi; \
-    find /tmp/notif_extract -name "*.a" -exec cp -v {} "${DEVKITPRO}/wups/lib/" \; || true; \
-    rm -rf /tmp/notif_pkg /tmp/notif_extract; \
-    test -f "${DEVKITPRO}/wups/include/notifications/notifications.h"
+    echo "=== Checking raw headers ==="; \
+    for branch in main master; do \
+      for path in include/notifications/notifications.h share/notifications.h notifications.h; do \
+        URL="https://raw.githubusercontent.com/wiiu-env/NotificationModule/${branch}/${path}"; \
+        CODE="$(curl -s -o /tmp/hdr.try -w '%{http_code}' "$URL" || true)"; \
+        echo "$CODE $URL"; \
+        if [ "$CODE" = "200" ] && grep -q "NotificationModule" /tmp/hdr.try; then \
+          cp /tmp/hdr.try "${DEVKITPRO}/wups/include/notifications/notifications.h"; \
+          break 2; \
+        fi; \
+      done; \
+    done; \
+    ls -la "${DEVKITPRO}/wups/include/notifications/"
