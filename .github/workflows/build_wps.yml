@@ -8,6 +8,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # 必要に応じて wiiu-env 側の最新タグに差し替えてください
+    container:
+      image: ghcr.io/wiiu-env/wiiu-plugin-builder:latest
 
     steps:
       - name: Checkout plugin repository
@@ -15,213 +18,35 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install host build dependencies for devkitPPC and wut-tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential cmake autoconf automake libtool bison flex texinfo \
-            libgmp-dev libmpfr-dev libmpc-dev libisl-dev \
-            zlib1g-dev libzstd-dev liblzma-dev libbz2-dev \
-            libfreeimage-dev libusb-dev libudev-dev libexpat1-dev mesa-common-dev \
-            git curl wget unzip p7zip-full bzip2 xz-utils pkg-config python3 file
-
-      - name: Setup environment variables and PATH
-        shell: bash
-        run: |
-          sudo mkdir -p /opt/devkitpro /tmp/buildscripts
-          sudo chown -R "$USER":"$USER" /opt/devkitpro /tmp/buildscripts
-
-          echo "DEVKITPRO=/opt/devkitpro" >> $GITHUB_ENV
-          echo "DEVKITPPC=/opt/devkitpro/devkitPPC" >> $GITHUB_ENV
-          echo "/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin" >> $GITHUB_PATH
-
-      - name: Restore cached devkitpro and source archives
-        id: cache-dkpro
+      - name: Cache build artifacts (optional)
         uses: actions/cache@v4
         with:
           path: |
-            /opt/devkitpro
-            /tmp/buildscripts
-          key: wiiu-dkpro-wut-wups-v7-${{ hashFiles('.github/workflows/build.yml') }}
+            **/*.o
+            **/*.d
+          key: wups-obj-${{ hashFiles('.github/workflows/build_wps.yml', 'Makefile', 'src/**') }}
           restore-keys: |
-            wiiu-dkpro-wut-wups-v7-
+            wups-obj-
 
-      - name: Prepare archives and run build-devkit.sh
-        if: steps.cache-dkpro.outputs.cache-hit != 'true'
+      - name: Verify toolchain and WUPS environment
         shell: bash
         run: |
-          set -e
-          export DEVKITPRO=/opt/devkitpro
-          export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:$PATH
+          set -euo pipefail
+          env | grep -E '^(DEVKITPRO|DEVKITPPC|WUT|WUPS)=' || true
+          which powerpc-eabi-gcc
+          ls -la "${DEVKITPRO:-/opt/devkitpro}"
 
-          rm -rf /tmp/buildscripts
-          git clone --recursive https://github.com/devkitPro/buildscripts.git /tmp/buildscripts
-          cd /tmp/buildscripts
-
-          cp ./config.sh.sample ./config.sh
-          sed -i 's/^BUILD_DKPRO_PACKAGE=.*/BUILD_DKPRO_PACKAGE=2/' ./config.sh
-          sed -i 's/^BUILD_DKPRO_AUTOMATED=.*/BUILD_DKPRO_AUTOMATED=1/' ./config.sh
-          sed -i 's/^GCC_DOWNLOAD_PREREQS=.*/GCC_DOWNLOAD_PREREQS=1/' ./config.sh
-
-          fetch_dkpro_repo_tarball() {
-            local repo="$1"
-            local out_tar="$2"
-            local tmp_dir="/tmp/dkpro_src_$$"
-            rm -rf "$tmp_dir"
-            if git clone --depth 1 "https://github.com/devkitPro/${repo}.git" "$tmp_dir" 2>/dev/null; then
-              tar -czf "$out_tar" -C "$tmp_dir" .
-              rm -rf "$tmp_dir"
-              return 0
-            fi
-            rm -rf "$tmp_dir"
-            return 1
-          }
-
-          if [ ! -f /tmp/buildscripts/devkitppc-crtls-1.0.0.tar.gz ]; then
-            fetch_dkpro_repo_tarball "devkitppc-crtls" /tmp/buildscripts/devkitppc-crtls-1.0.0.tar.gz || true
-          fi
-          if [ ! -f /tmp/buildscripts/devkitppc-rules-1.2.1.tar.gz ]; then
-            fetch_dkpro_repo_tarball "devkitppc-rules" /tmp/buildscripts/devkitppc-rules-1.2.1.tar.gz || true
-          fi
-
-          if [ ! -s /tmp/buildscripts/binutils-2.24.tar.bz2 ]; then
-            rm -f /tmp/buildscripts/binutils-2.24.tar.bz2
-            curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-2.24.tar.bz2" -o /tmp/buildscripts/binutils-2.24.tar.bz2 \
-              || curl -fSL "https://ftpmirror.gnu.org/gnu/binutils/binutils-2.24.tar.bz2" -o /tmp/buildscripts/binutils-2.24.tar.bz2 \
-              || curl -fSL "https://mirrors.kernel.org/gnu/binutils/binutils-2.24.tar.bz2" -o /tmp/buildscripts/binutils-2.24.tar.bz2
-          fi
-          ln -sf /tmp/buildscripts/binutils-2.24.tar.bz2 /tmp/buildscripts/binutils-2.24.tar.
-
-          if [ ! -s /tmp/buildscripts/binutils-2.47.tar.xz ]; then
-            curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz" -o /tmp/buildscripts/binutils-2.47.tar.xz || true
-          fi
-          if [ ! -s /tmp/buildscripts/gcc-16.2.0.tar.xz ]; then
-            curl -fSL "https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz" -o /tmp/buildscripts/gcc-16.2.0.tar.xz || true
-          fi
-          if [ ! -s /tmp/buildscripts/newlib-4.6.0.20260123.tar.gz ]; then
-            curl -fSL "https://sourceware.org/pub/newlib/newlib-4.6.0.20260123.tar.gz" -o /tmp/buildscripts/newlib-4.6.0.20260123.tar.gz || true
-          fi
-
-          ./build-devkit.sh
-
-      - name: Build and install wut-tools, wut, and WiiUPluginSystem (WUPS)
-        if: steps.cache-dkpro.outputs.cache-hit != 'true'
+      - name: Build plugin
         shell: bash
         run: |
-          set -e
-          export DEVKITPRO=/opt/devkitpro
-          export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=/opt/devkitpro/tools/bin:$DEVKITPPC/bin:$PATH
+          set -euo pipefail
+          make -j"$(nproc)"
 
-          sudo mkdir -p /opt/devkitpro/tools/bin
-          sudo chown -R "$USER":"$USER" /opt/devkitpro/tools
-
-          echo "=== Building and installing devkitPro/wut-tools ==="
-          rm -rf /tmp/wut-tools
-          git clone --recursive https://github.com/devkitPro/wut-tools.git /tmp/wut-tools
-          cd /tmp/wut-tools
-          ./autogen.sh
-          ./configure --prefix=/opt/devkitpro/tools
-          make -j$(nproc)
-          make install
-
-          find /tmp/wut-tools -type f -executable -name "rplimportgen" -exec cp -f {} /opt/devkitpro/tools/bin/ \; 2>/dev/null || true
-          chmod +x /opt/devkitpro/tools/bin/rplimportgen
-
-          echo "=== Checking rplimportgen in PATH ==="
-          which rplimportgen
-
-          echo "=== Cloning and patching wut ==="
-          rm -rf /tmp/wut
-          git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
-
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          thread_c = Path("/tmp/wut/libraries/wutnewlib/wut_thread.c")
-          if thread_c.exists():
-              text = thread_c.read_text()
-              updated, count = re.subn(
-                  r"\bint32_t(\s+__SYSCALL\s*\(\s*lock_try_acquire_recursive\s*\))",
-                  r"int\1",
-                  text,
-              )
-              print(f"Replaced lock_try_acquire_recursive count: {count}")
-              thread_c.write_text(updated)
-
-          for target in [Path("/tmp/wut/Makefile"), Path("/tmp/wut/share/wut_rules")]:
-              if target.exists():
-                  orig = target.read_text()
-                  patched = orig.replace("-Werror", "")
-                  if patched != orig:
-                      target.write_text(patched)
-                      print(f"Removed -Werror from {target}")
-          PY
-
-          echo "=== Building and installing wut ==="
-          make -C /tmp/wut -j$(nproc)
-          sudo env DEVKITPRO="$DEVKITPRO" DEVKITPPC="$DEVKITPPC" PATH="$PATH" make -C /tmp/wut install
-
-          echo "=== Cloning and patching WiiUPluginSystem ==="
-          rm -rf /tmp/WiiUPluginSystem
-          git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
-
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          root = Path("/tmp/WiiUPluginSystem")
-          for path in root.rglob("*"):
-              if path.is_file() and (path.name in {"Makefile", "common_rules"} or path.suffix in {".mk", ".mak"}):
-                  try:
-                      orig = path.read_text()
-                  except UnicodeDecodeError:
-                      continue
-                  if "-Werror" in orig:
-                      path.write_text(orig.replace("-Werror", ""))
-                      print(f"Removed -Werror from {path}")
-
-          hdr = root / "include/wups/config/WUPSConfigItemMultipleValues.h"
-          if hdr.exists():
-              text = hdr.read_text()
-              # WUPSConfigItemMultipleValues_Create / AddToCategory の第4引数 (int -> int32_t)
-              updated, count = re.subn(
-                  r"(WUPSConfigItemMultipleValues_(?:Create|AddToCategory)\s*\(\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*)\bint\b",
-                  r"\1int32_t",
-                  text,
-              )
-              print(f"Patched WUPSConfigItemMultipleValues.h signatures count: {count}")
-              hdr.write_text(updated)
-          PY
-
-          echo "=== Building and installing WiiUPluginSystem ==="
-          make -C /tmp/WiiUPluginSystem -j$(nproc)
-          sudo env DEVKITPRO="$DEVKITPRO" DEVKITPPC="$DEVKITPPC" PATH="$PATH" make -C /tmp/WiiUPluginSystem install
-
-      - name: Verify toolchain and wut/WUPS installation
+      - name: Locate generated output files
         shell: bash
         run: |
-          set -e
-          export DEVKITPRO=/opt/devkitpro
-          export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=/opt/devkitpro/tools/bin:$DEVKITPPC/bin:$PATH
-
-          which rplimportgen
-          ls -la /opt/devkitpro
-
-      - name: Build plugin and locate output files
-        shell: bash
-        run: |
-          set -e
-          export DEVKITPRO=/opt/devkitpro
-          export DEVKITPPC=/opt/devkitpro/devkitPPC
-          export PATH=/opt/devkitpro/tools/bin:$DEVKITPPC/bin:$PATH
-
-          make -j$(nproc)
-          echo "=== Generated files in workspace ==="
-          find . -maxdepth 5 \( -name "*.wps" -o -name "*.elf" -o -name "*.rpx" -o -name "*.wu" \) -ls || true
+          set -euo pipefail
+          find . -maxdepth 5 \( -name "*.wps" -o -name "*.elf" -o -name "*.rpx" -o -name "*.wu" \) -ls
 
       - name: Upload built artifacts
         uses: actions/upload-artifact@v4
@@ -231,4 +56,3 @@ jobs:
             **/*.wps
             **/*.elf
             **/*.rpx
-          if-no-files-found: warn
