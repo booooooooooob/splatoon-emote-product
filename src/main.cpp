@@ -1,48 +1,28 @@
-#include <stdint.h>
-#include <stdbool.h>
-#include <wups.h>
-#include <vpad/input.h>
-#include <coreinit/debug.h>
-
-WUPS_PLUGIN_NAME("Silverlight L Hold");
-WUPS_PLUGIN_AUTHOR("LocalDev");
-WUPS_PLUGIN_VERSION("0.1");
-WUPS_PLUGIN_DESCRIPTION("Splatoon L button camera lock-on test");
-WUPS_PLUGIN_LICENSE("GPL");
-
-static bool s_prevLHeld = false;
-
-DECL_FUNCTION(int32_t, VPADRead, VPADChan chan, VPADStatus *buffers, uint32_t count, VPADReadError *error) {
-    static bool s_testedOnce = false;
+DECL_FUNCTION(int32_t, VPADRead, VPADChan chan, VPADStatus *buffers,
+              uint32_t count, VPADReadError *error) {
     int32_t res = real_VPADRead(chan, buffers, count, error);
 
-    if (!s_testedOnce) {
-        s_testedOnce = true;
-        OSReport("[Silverlight] VPADRead hooked!\n");
-        static const uint8_t rumblePattern[] = { 0xFF, 0xFF, 0xFF, 0x00 };
-        VPADControlMotor(VPAD_CHAN_0, rumblePattern, sizeof(rumblePattern));
-    }
-
-    bool currentLHeld = false;
     if (res > 0 && buffers != nullptr) {
-        for (int32_t i = 0; i < res; i++) {
-            if ((buffers[i].hold & VPAD_BUTTON_L) != 0) {
-                currentLHeld = true;
-                break;
+        bool errorOk = (error == nullptr) || (*error == VPAD_READ_SUCCESS);
+        if (errorOk) {
+            for (int32_t i = 0; i < res; i++) {
+                VPADStatus &s = buffers[i];
+                bool lHeld = (s.hold & VPAD_BUTTON_L) != 0;
+
+                if (lHeld && !s_prevLHeld) {
+                    s_lockOnActive = true;
+                    OSReport("[Silverlight] L pressed -> Lock-On ON\n");
+                } else if (!lHeld && s_prevLHeld) {
+                    s_lockOnActive = false;
+                    OSReport("[Silverlight] L released -> Lock-On OFF\n");
+                }
+                s_prevLHeld = lHeld;
+
+                if (s_lockOnActive) {
+                    // まずは入力補正かログ確認から（座標の直接書き換えは検証後）
+                }
             }
         }
     }
-
-    if (currentLHeld && !s_prevLHeld) {
-        OSReport("[Silverlight] L pressed\n");
-    }
-    s_prevLHeld = currentLHeld;
-
     return res;
-}
-
-WUPS_MUST_REPLACE(VPADRead, WUPS_LOADER_LIBRARY_VPAD, VPADRead);
-
-ON_APPLICATION_START() {
-    OSReport("[Silverlight] ON_APPLICATION_START fired!\n");
 }
