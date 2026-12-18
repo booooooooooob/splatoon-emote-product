@@ -8,9 +8,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # 必要に応じて wiiu-env 側の最新タグに差し替えてください
-    container:
-      image: ghcr.io/wiiu-env/wiiu-plugin-builder:latest
 
     steps:
       - name: Checkout plugin repository
@@ -18,35 +15,33 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Cache build artifacts (optional)
-        uses: actions/cache@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build plugin builder image (with GHA cache)
+        uses: docker/build-push-action@v6
         with:
-          path: |
-            **/*.o
-            **/*.d
-          key: wups-obj-${{ hashFiles('.github/workflows/build_wps.yml', 'Makefile', 'src/**') }}
-          restore-keys: |
-            wups-obj-
+          context: .
+          file: ./Dockerfile.wups
+          load: true
+          tags: local/wiiu-plugin-builder:dev
+          cache-from: type=gha,scope=wups-builder
+          cache-to: type=gha,mode=max,scope=wups-builder
 
-      - name: Verify toolchain and WUPS environment
-        shell: bash
+      - name: Build plugin inside container
         run: |
-          set -euo pipefail
-          env | grep -E '^(DEVKITPRO|DEVKITPPC|WUT|WUPS)=' || true
-          which powerpc-eabi-gcc
-          ls -la "${DEVKITPRO:-/opt/devkitpro}"
-
-      - name: Build plugin
-        shell: bash
-        run: |
-          set -euo pipefail
-          make -j"$(nproc)"
-
-      - name: Locate generated output files
-        shell: bash
-        run: |
-          set -euo pipefail
-          find . -maxdepth 5 \( -name "*.wps" -o -name "*.elf" -o -name "*.rpx" -o -name "*.wu" \) -ls
+          docker run --rm \
+            -e DEVKITPRO=/opt/devkitpro \
+            -e DEVKITPPC=/opt/devkitpro/devkitPPC \
+            -v "${{ github.workspace }}:/work" \
+            -w /work \
+            local/wiiu-plugin-builder:dev \
+            bash -lc '
+              set -euo pipefail
+              export PATH="/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:${PATH}"
+              make -j"$(nproc)"
+              find . -maxdepth 5 \( -name "*.wps" -o -name "*.elf" -o -name "*.rpx" -o -name "*.wu" \) -ls
+            '
 
       - name: Upload built artifacts
         uses: actions/upload-artifact@v4
@@ -56,3 +51,4 @@ jobs:
             **/*.wps
             **/*.elf
             **/*.rpx
+          
