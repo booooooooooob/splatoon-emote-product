@@ -1,6 +1,4 @@
 FROM ghcr.io/wiiu-env/wiiupluginsystem:latest AS wups-src
-FROM ghcr.io/wiiu-env/notificationmodule:latest AS notif-src
-
 FROM devkitpro/devkitppc:latest
 
 ENV DEVKITPRO=/opt/devkitpro
@@ -20,22 +18,28 @@ RUN set -eux; \
     fi; \
     rm -rf /tmp/wups_artifacts
 
-# NotificationModule の成果物を配置
-COPY --from=notif-src /artifacts /tmp/notif_artifacts
+# NotificationModule の最新リリース zip を GitHub API 経由で取得・展開
 RUN set -eux; \
-    if [ -d /tmp/notif_artifacts/wups ]; then \
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip jq && rm -rf /var/lib/apt/lists/*; \
+    ASSET_URL="$(curl -fsSL https://api.github.com/repos/wiiu-env/NotificationModule/releases/latest \
+      | jq -r '.assets[] | select(.name | test("wups|module|notif"; "i")) | .browser_download_url' \
+      | head -n 1)"; \
+    test -n "${ASSET_URL}"; \
+    curl -fsSL "${ASSET_URL}" -o /tmp/notif.zip; \
+    mkdir -p /tmp/notif_extract; \
+    unzip -q /tmp/notif.zip -d /tmp/notif_extract; \
+    ls -laR /tmp/notif_extract; \
+    if [ -d /tmp/notif_extract/wups ]; then \
       mkdir -p "${DEVKITPRO}/wups"; \
-      cp -r /tmp/notif_artifacts/wups/* "${DEVKITPRO}/wups/"; \
+      cp -r /tmp/notif_extract/wups/* "${DEVKITPRO}/wups/"; \
     fi; \
-    if [ -d /tmp/notif_artifacts/include ]; then \
+    if [ -d /tmp/notif_extract/include ]; then \
       mkdir -p "${DEVKITPRO}/wups/include"; \
-      cp -r /tmp/notif_artifacts/include/* "${DEVKITPRO}/wups/include/"; \
+      cp -r /tmp/notif_extract/include/* "${DEVKITPRO}/wups/include/"; \
     fi; \
-    if [ -d /tmp/notif_artifacts/lib ]; then \
+    if [ -d /tmp/notif_extract/lib ]; then \
       mkdir -p "${DEVKITPRO}/wups/lib"; \
-      cp -r /tmp/notif_artifacts/lib/* "${DEVKITPRO}/wups/lib/"; \
+      cp -r /tmp/notif_extract/lib/* "${DEVKITPRO}/wups/lib/"; \
     fi; \
-    if [ ! -d /tmp/notif_artifacts/wups ] && [ ! -d /tmp/notif_artifacts/include ] && [ ! -d /tmp/notif_artifacts/lib ]; then \
-      cp -r /tmp/notif_artifacts/* "${DEVKITPRO}/"; \
-    fi; \
-    rm -rf /tmp/notif_artifacts
+    find /tmp/notif_extract -name "*.a" -exec cp -v {} "${DEVKITPRO}/wups/lib/" \; || true; \
+    rm -rf /tmp/notif.zip /tmp/notif_extract
