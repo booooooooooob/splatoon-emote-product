@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git curl wget ca-certificates pkg-config python3 file \
     && rm -rf /var/lib/apt/lists/*
 
-# devkitPPC の取得・配置（既存の buildscripts 経路を使う場合）
+# devkitPPC の取得・配置
 RUN mkdir -p /opt/devkitpro/tools/bin /tmp/buildscripts \
     && git clone --recursive https://github.com/devkitPro/buildscripts.git /tmp/buildscripts \
     && cd /tmp/buildscripts \
@@ -35,9 +35,10 @@ RUN git clone --recursive https://github.com/devkitPro/wut-tools.git /tmp/wut-to
     && chmod +x /opt/devkitpro/tools/bin/rplimportgen \
     && rm -rf /tmp/wut-tools
 
-# wut
-RUN git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut \
-    && python3 - <<'PY'
+# wut（クローン・パッチ・ビルド・インストールを分割）
+RUN git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
+
+RUN python3 - <<'PY'
 import re
 from pathlib import Path
 
@@ -55,13 +56,15 @@ for target in [Path("/tmp/wut/Makefile"), Path("/tmp/wut/share/wut_rules")]:
     if target.exists():
         target.write_text(target.read_text().replace("-Werror", ""))
 PY
-    && make -C /tmp/wut -j"$(nproc)" \
+
+RUN make -C /tmp/wut -j"$(nproc)" \
     && make -C /tmp/wut install \
     && rm -rf /tmp/wut
 
-# WiiUPluginSystem (WUPS)
-RUN git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem \
-    && python3 - <<'PY'
+# WiiUPluginSystem（クローン・パッチ・ビルド・インストールを分割）
+RUN git clone --recursive https://github.com/wiiu-env/WiiUPluginSystem.git /tmp/WiiUPluginSystem
+
+RUN python3 - <<'PY'
 import re
 from pathlib import Path
 
@@ -85,7 +88,8 @@ if hdr.exists():
     )
     hdr.write_text(text)
 PY
-    && make -C /tmp/WiiUPluginSystem -j"$(nproc)" \
+
+RUN make -C /tmp/WiiUPluginSystem -j"$(nproc)" \
     && make -C /tmp/WiiUPluginSystem install \
     && rm -rf /tmp/WiiUPluginSystem
 
