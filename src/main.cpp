@@ -62,9 +62,9 @@ DECL_FUNCTION(int32_t, VPADRead, VPADChan chan, VPADStatus *buffers, uint32_t co
     return res;
 }
 
-DECL_FUNCTION(int32_t, KPADRead, KPADChan chan, KPADStatus *data, uint32_t size, KPADError *error) {
+DECL_FUNCTION(uint32_t, KPADRead, KPADChan chan, KPADStatus *data, uint32_t size) {
     static bool s_kpadTestedOnce = false;
-    int32_t res = real_KPADRead(chan, data, size, error);
+    uint32_t res = real_KPADRead(chan, data, size);
 
     if (!s_kpadTestedOnce) {
         s_kpadTestedOnce = true;
