@@ -39,8 +39,16 @@ jobs:
             bash -lc '
               set -euo pipefail
               export PATH="/opt/devkitpro/tools/bin:/opt/devkitpro/devkitPPC/bin:${PATH}"
+              make clean || true
               make -j"$(nproc)"
-              ls -la ./*.wps 2>/dev/null || find . -maxdepth 4 -name "*.wps" -ls
+              echo "=== build dir ==="
+              ls -laR build 2>/dev/null || true
+              echo "=== wps / elf / map ==="
+              find . -maxdepth 4 \( -name "*.wps" -o -name "*.elf" -o -name "*.map" \) -ls
+              echo "=== header bytes ==="
+              for f in ./*.wps build/*.wps; do
+                [ -f "$f" ] && head -c 32 "$f" | od -tx1 -tc && echo ""
+              done
             '
 
       - name: Upload .wps artifact
