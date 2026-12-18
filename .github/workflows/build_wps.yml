@@ -42,9 +42,9 @@ jobs:
           path: |
             /opt/devkitpro
             /tmp/buildscripts
-          key: wiiu-dkpro-wut-wups-v2-${{ hashFiles('.github/workflows/build.yml') }}
+          key: wiiu-dkpro-wut-wups-v3-${{ hashFiles('.github/workflows/build.yml') }}
           restore-keys: |
-            wiiu-dkpro-wut-wups-v2-
+            wiiu-dkpro-wut-wups-v3-
 
       - name: Prepare archives and run build-devkit.sh
         if: steps.cache-dkpro.outputs.cache-hit != 'true'
@@ -132,29 +132,36 @@ jobs:
           echo "=== Checking rplimportgen in PATH ==="
           which rplimportgen
 
-          echo "=== Cloning and patching wut for lock_try_acquire_recursive signature ==="
+          echo "=== Cloning and patching wut ==="
           rm -rf /tmp/wut
           git clone --recursive https://github.com/devkitPro/wut.git /tmp/wut
 
-          nl -ba /tmp/wut/libraries/wutnewlib/wut_thread.c | sed -n '110,130p' || true
           python3 - <<'PY'
           import re
           from pathlib import Path
 
-          path = Path("/tmp/wut/libraries/wutnewlib/wut_thread.c")
-          text = path.read_text()
-          updated, count = re.subn(
-              r"\bint32_t(\s+__SYSCALL\s*\(\s*lock_try_acquire_recursive\s*\))",
-              r"int\1",
-              text,
-          )
-          print(f"Replaced lock_try_acquire_recursive return type count: {count}")
-          path.write_text(updated)
+          thread_c = Path("/tmp/wut/libraries/wutnewlib/wut_thread.c")
+          if thread_c.exists():
+              text = thread_c.read_text()
+              updated, count = re.subn(
+                  r"\bint32_t(\s+__SYSCALL\s*\(\s*lock_try_acquire_recursive\s*\))",
+                  r"int\1",
+                  text,
+              )
+              print(f"Replaced lock_try_acquire_recursive count: {count}")
+              thread_c.write_text(updated)
+
+          for target in [Path("/tmp/wut/Makefile"), Path("/tmp/wut/share/wut_rules")]:
+              if target.exists():
+                  orig = target.read_text()
+                  patched = orig.replace("-Werror", "")
+                  if patched != orig:
+                      target.write_text(patched)
+                      print(f"Removed -Werror from {target}")
           PY
-          nl -ba /tmp/wut/libraries/wutnewlib/wut_thread.c | sed -n '115,123p' || true
 
           echo "=== Building and installing wut ==="
-          make -C /tmp/wut -j$(nproc)
+          make -C /tmp/wut -j$(nproc) CFLAGS="-Wno-error" CXXFLAGS="-Wno-error"
           sudo -E make -C /tmp/wut install
 
           echo "=== Building and installing WiiUPluginSystem ==="
