@@ -1,17 +1,12 @@
-name: Build WPS Plugin
+name: Build WUPS Plugin
 
 on:
   push:
-    branches:
-      - main
+    branches: ["main"]
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: build-wps-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -20,63 +15,64 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build Wii U plugin builder image
-        uses: docker/build-push-action@v6
+      - name: Setup devkitPro & wut/wups environment
+        uses: devkitpro/installer-action@v2
         with:
-          context: .
-          file: ./Dockerfile.wups
-          load: true
-          tags: local/wiiu-plugin-builder:dev
-          cache-from: type=gha,scope=wups-notif-v1
-          cache-to: type=gha,mode=max,scope=wups-notif-v1
+          components: wiiu-dev
 
-      - name: Inspect WUPS header definitions
+      - name: Install libnotifications (headers & static lib)
+        shell: bash
         run: |
           set -euo pipefail
-          docker run --rm --entrypoint /bin/bash local/wiiu-plugin-builder:dev -lc '
-            set -euo pipefail
-            echo "=== 1. Locate wups.h ==="
-            WUPS_HEADERS=$(find / -name "wups.h" 2>/dev/null || true)
-            if [ -z "$WUPS_HEADERS" ]; then
-              echo "wups.h not found"
-              exit 0
-            fi
-            echo "$WUPS_HEADERS"
+          DEVKITPRO_DIR="${DEVKITPRO:-/opt/devkitpro}"
+          LIB_DIR="${DEVKITPRO_DIR}/libnotifications"
+          WORK_DIR="/tmp/libnotifications_build"
+          rm -rf "${WORK_DIR}" "${LIB_DIR}"
+          mkdir -p "${WORK_DIR}" "${LIB_DIR}/include" "${LIB_DIR}/lib"
 
-            echo "=== 2. Search WUPS macros in header directories ==="
-            while IFS= read -r hdr; do
-              dir=$(dirname "$hdr")
-              echo "--- Directory: $dir ---"
-              grep -rnE "WUPS_MUST_REPLACE|WUPS_LOADER_LIBRARY_VPAD|DECL_FUNCTION|WUPS_FUNCTION_PATCH" "$dir" || true
-            done <<< "$WUPS_HEADERS"
+          curl -fsSL "https://github.com/wiiu-env/libnotifications/archive/refs/heads/master.zip" \
+            -o "${WORK_DIR}/src.zip"
+          unzip -q "${WORK_DIR}/src.zip" -d "${WORK_DIR}"
 
-            echo "=== 3. Environment ==="
-            env | grep -iE "wups|devkit|wut|path|inc|lib" || true
-          '
+          SRC_DIR="$(find "${WORK_DIR}" -maxdepth 1 -type d -name 'libnotifications*' | head -n 1)"
+          test -n "${SRC_DIR}"
 
-          echo "=== 4. Check Dockerfile.wups & Makefile ==="
-          if [ -f Dockerfile.wups ]; then
-            nl -ba Dockerfile.wups
+          export DEVKITPRO="${DEVKITPRO_DIR}"
+          export DEVKITPPC="${DEVKITPRO_DIR}/devkitPPC"
+          export PATH="${DEVKITPPC}/bin:${PATH}"
+
+          make -C "${SRC_DIR}" -j"$(nproc)"
+
+          if [ -d "${SRC_DIR}/include" ]; then
+            cp -r "${SRC_DIR}/include/." "${LIB_DIR}/include/"
           fi
-          if [ -f Makefile ]; then
-            grep -nE "WUPS|wups|DEVKIT|INCLUDE|CFLAGS|CXXFLAGS|LDFLAGS|LIBS" Makefile || true
-          fi
+          find "${SRC_DIR}" -name 'libnotifications*.a' -exec cp {} "${LIB_DIR}/lib/" \;
 
-      - name: Build .wps plugin inside container
+          find "${LIB_DIR}" -maxdepth 4 -ls
+          echo "LIBNOTIFICATIONS_ROOT=${LIB_DIR}" >> "${GITHUB_ENV}"
+
+      - name: Build plugin (.wps)
+        shell: bash
         run: |
           set -euo pipefail
-          docker run --rm -v "${{ github.workspace }}:/work" -w /work local/wiiu-plugin-builder:dev \
-            make -j"$(nproc)"
+          DEVKITPRO_DIR="${DEVKITPRO:-/opt/devkitpro}"
+          export DEVKITPRO="${DEVKITPRO_DIR}"
+          export DEVKITPPC="${DEVKITPRO_DIR}/devkitPPC"
+          export PATH="${DEVKITPPC}/bin:${PATH}"
 
-      - name: Upload built .wps artifact
+          # Makefile 側で $(LIBNOTIFICATIONS_ROOT) を参照できるように渡す
+          # 必要に応じて INCLUDES / LIBDIRS / LIBS も上書きまたは Makefile へ追記
+          EXTRA_CXXFLAGS="-I${LIBNOTIFICATIONS_ROOT}/include"
+          EXTRA_LDFLAGS="-L${LIBNOTIFICATIONS_ROOT}/lib -lnotifications"
+
+          make -j"$(nproc)" \
+            CXXFLAGS="${CXXFLAGS:-} ${EXTRA_CXXFLAGS}" \
+            LDFLAGS="${LDFLAGS:-} ${EXTRA_LDFLAGS}"
+
+          find . -maxdepth 3 -name '*.wps' -ls
+
+      - name: Upload plugin artifact
         uses: actions/upload-artifact@v4
         with:
-          name: silverlight-lhold-wps
-          path: |
-            *.wps
-            build/*.wps
-            out/*.wps
-          if-no-files-found: warn
+          name: silverlight_lhold_wps
+          path: "**/*.wps"
