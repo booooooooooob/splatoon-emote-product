@@ -22,12 +22,23 @@ jobs:
       - name: Build plugin (.wps) inside container
         run: |
           set -euo pipefail
+          rm -rf dist build *.wps *.elf
           mkdir -p dist
+
           docker run --rm \
             -v "$PWD:/work" \
             -w /work \
             silverlight-wups:latest \
-            bash -lc 'set -euo pipefail; make clean || true; make -j"$(nproc)"; cp ./*.wps /work/dist/ 2>/dev/null || find . -maxdepth 3 -name "*.wps" -exec cp {} /work/dist/ \;'
+            bash -lc '
+              set -euo pipefail
+              rm -rf build *.wps *.elf
+              make -j"$(nproc)"
+              echo "--- Built artifacts ---"
+              find . -maxdepth 4 \( -name "*.wps" -o -name "*.elf" \) -ls
+            '
+
+          find . -maxdepth 4 -name "*.wps" -exec cp -v {} dist/ \;
+          ls -la dist/
 
       - name: Verify .wps header
         run: |
