@@ -10,8 +10,8 @@
 #include <wups.h>
 
 WUPS_PLUGIN_NAME("Silverlight L-Hold");
-WUPS_PLUGIN_DESCRIPTION("Fast-path title transition UDP isolation");
-WUPS_PLUGIN_VERSION("0.1.5");
+WUPS_PLUGIN_DESCRIPTION("Safe title monitor (no UDP reinit/hang)");
+WUPS_PLUGIN_VERSION("0.1.6");
 WUPS_PLUGIN_AUTHOR("LocalDev");
 WUPS_PLUGIN_LICENSE("GPL");
 
@@ -22,7 +22,8 @@ constexpr uint32_t kMonitorStackSize = 16U * 1024U;
 alignas(8) uint8_t sMonitorStack[kMonitorStackSize];
 OSThread sMonitorThread;
 OSFastMutex sTitleMutex;
-std::atomic<uint32_t> sGeneration{0};
+std::atomic<bool> sMonitorRunning{false};
+std::atomic<bool> sMonitorStartedOnce{false};
 std::atomic<bool> sUdpReady{false};
 std::atomic<uint32_t> sVpadCalls{0};
 uint64_t sLastTitleId = 0;
@@ -35,35 +36,25 @@ uint64_t ExchangeLastTitleId(uint64_t newTitleId) {
     return prev;
 }
 
-void ResetUdpForProcess() {
-    if (sUdpReady.exchange(false, std::memory_order_acq_rel)) {
-        WHBLogUdpDeinit();
-    }
-    const bool ok = WHBLogUdpInit();
-    sUdpReady.store(ok, std::memory_order_release);
-}
-
 int32_t TitleMonitorEntry(int32_t argc, void *argv) {
-    const uint32_t myGen = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(argv));
     (void)argc;
+    (void)argv;
 
     uint32_t ticks = 0;
-    while (sGeneration.load(std::memory_order_acquire) == myGen) {
+    while (sMonitorRunning.load(std::memory_order_acquire)) {
         const uint64_t titleId = OSGetTitleID();
         const uint64_t prevTitleId = ExchangeLastTitleId(titleId);
 
         if (titleId != prevTitleId) {
             sVpadCalls.store(0, std::memory_order_release);
-            WHBLogPrintf("[silverlight_lhold] g=%u MON_TITLE 0x%016llx->0x%016llx match=%d",
-                         myGen,
+            WHBLogPrintf("[silverlight_lhold] MON_TITLE 0x%016llx->0x%016llx match=%d",
                          static_cast<unsigned long long>(prevTitleId),
                          static_cast<unsigned long long>(titleId),
                          (titleId == kSplatoonJpnTitleId) ? 1 : 0);
         }
 
         if ((ticks % 5U) == 0U) {
-            WHBLogPrintf("[silverlight_lhold] g=%u MON_ALIVE tick=%u title=0x%016llx match=%d vpad=%u",
-                         myGen,
+            WHBLogPrintf("[silverlight_lhold] MON_ALIVE tick=%u title=0x%016llx match=%d vpad=%u",
                          ticks,
                          static_cast<unsigned long long>(titleId),
                          (titleId == kSplatoonJpnTitleId) ? 1 : 0,
@@ -71,64 +62,61 @@ int32_t TitleMonitorEntry(int32_t argc, void *argv) {
         }
 
         ++ticks;
-        for (int i = 0; i < 10 && sGeneration.load(std::memory_order_acquire) == myGen; ++i) {
+        for (int i = 0; i < 10 && sMonitorRunning.load(std::memory_order_acquire); ++i) {
             OSSleepTicks(OSMillisecondsToTicks(100));
         }
     }
     return 0;
 }
-
-void SpawnMonitorForCurrentContext(const char *tag) {
-    const uint32_t nextGen = sGeneration.fetch_add(1, std::memory_order_acq_rel) + 1U;
-    ResetUdpForProcess();
-
-    std::memset(&sMonitorThread, 0, sizeof(sMonitorThread));
-    const BOOL created = OSCreateThread(
-        &sMonitorThread,
-        TitleMonitorEntry,
-        0,
-        reinterpret_cast<void *>(static_cast<uintptr_t>(nextGen)),
-        sMonitorStack + kMonitorStackSize,
-        kMonitorStackSize,
-        16,
-        OS_THREAD_ATTRIB_AFFINITY_ANY | OS_THREAD_ATTRIB_DETACHED);
-
-    WHBLogPrintf("[silverlight_lhold] %s g=%u udp=%d created=%d title=0x%016llx",
-                 tag,
-                 nextGen,
-                 sUdpReady.load(std::memory_order_acquire) ? 1 : 0,
-                 created ? 1 : 0,
-                 static_cast<unsigned long long>(OSGetTitleID()));
-
-    if (created) {
-        OSSetThreadName(&sMonitorThread, "sl_mon");
-        OSResumeThread(&sMonitorThread);
-    }
-}
 } // namespace
 
 INITIALIZE_PLUGIN() {
     OSFastMutex_Init(&sTitleMutex, nullptr);
-    SpawnMonitorForCurrentContext("INIT");
+    const bool udpOk = WHBLogUdpInit();
+    sUdpReady.store(udpOk, std::memory_order_release);
+    WHBLogPrintf("[silverlight_lhold] INIT udp=%d", udpOk ? 1 : 0);
+
+    if (!sMonitorStartedOnce.exchange(true, std::memory_order_acq_rel)) {
+        sMonitorRunning.store(true, std::memory_order_release);
+        std::memset(&sMonitorThread, 0, sizeof(sMonitorThread));
+        const BOOL created = OSCreateThread(
+            &sMonitorThread,
+            TitleMonitorEntry,
+            0,
+            nullptr,
+            sMonitorStack + kMonitorStackSize,
+            kMonitorStackSize,
+            16,
+            OS_THREAD_ATTRIB_AFFINITY_ANY);
+        WHBLogPrintf("[silverlight_lhold] MON_CREATE=%d", created ? 1 : 0);
+        if (created) {
+            OSSetThreadName(&sMonitorThread, "sl_mon");
+            OSResumeThread(&sMonitorThread);
+        } else {
+            sMonitorRunning.store(false, std::memory_order_release);
+        }
+    }
 }
 
 DEINITIALIZE_PLUGIN() {
-    sGeneration.fetch_add(1, std::memory_order_acq_rel);
-    if (sUdpReady.exchange(false, std::memory_order_acq_rel)) {
-        WHBLogUdpDeinit();
-    }
+    sMonitorRunning.store(false, std::memory_order_release);
+    WHBLogPrintf("[silverlight_lhold] DEINIT");
 }
 
 ON_APPLICATION_START() {
     const uint64_t titleId = OSGetTitleID();
     ExchangeLastTitleId(titleId);
     sVpadCalls.store(0, std::memory_order_release);
-    SpawnMonitorForCurrentContext("APP_START");
+    WHBLogPrintf("[silverlight_lhold] APP_START title=0x%016llx match=%d",
+                 static_cast<unsigned long long>(titleId),
+                 (titleId == kSplatoonJpnTitleId) ? 1 : 0);
 }
 
 ON_APPLICATION_ENDS() {
-    sGeneration.fetch_add(1, std::memory_order_acq_rel);
-    ExchangeLastTitleId(0);
+    const uint64_t prev = ExchangeLastTitleId(0);
+    sVpadCalls.store(0, std::memory_order_release);
+    WHBLogPrintf("[silverlight_lhold] APP_ENDS prev=0x%016llx",
+                 static_cast<unsigned long long>(prev));
 }
 
 DECL_FUNCTION(int32_t, VPADRead, int32_t chan, void *buffers, uint32_t count, int32_t *error) {
@@ -137,8 +125,7 @@ DECL_FUNCTION(int32_t, VPADRead, int32_t chan, void *buffers, uint32_t count, in
     const uint64_t titleId = OSGetTitleID();
 
     if (callIndex < 3U || (callIndex % 600U) == 0U) {
-        WHBLogPrintf("[silverlight_lhold] VPAD g=%u calls=%u ret=%d title=0x%016llx",
-                     sGeneration.load(std::memory_order_acquire),
+        WHBLogPrintf("[silverlight_lhold] VPAD calls=%u ret=%d title=0x%016llx",
                      callIndex,
                      ret,
                      static_cast<unsigned long long>(titleId));
