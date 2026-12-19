@@ -14,10 +14,12 @@
 #include <wups/config_api.h>
 
 WUPS_PLUGIN_NAME("Silverlight L-Hold");
-WUPS_PLUGIN_DESCRIPTION("Splatoon JPN monitor-side CoordsReader failStage probe");
-WUPS_PLUGIN_VERSION("0.1.10");
+WUPS_PLUGIN_DESCRIPTION("Splatoon JPN CoordsReader failStage probe");
+WUPS_PLUGIN_VERSION("0.1.11");
 WUPS_PLUGIN_AUTHOR("LocalDev");
 WUPS_PLUGIN_LICENSE("GPL");
+
+WUPS_USE_WUT_SOCKETS();
 
 namespace {
 constexpr uint64_t kSplatoonJpnTitleId = 0x0005000010162b00ULL;
@@ -103,7 +105,7 @@ void LogSummary(const char *reason) {
         static_cast<double>(coords.z));
 }
 
-void ProbeCoordsFromMonitor(uint32_t ticks, bool titleChanged) {
+void ProbeCoords(const char *source, uint32_t ticks, bool titleChanged) {
     splatoon_wups::Vec3 coords{};
     splatoon_wups::DebugSnapshot snap{};
 
@@ -126,8 +128,9 @@ void ProbeCoordsFromMonitor(uint32_t ticks, bool titleChanged) {
 
     if (titleChanged || stateChanged || (ticks % 5U) == 0U) {
         WHBLogPrintf(
-            "[silverlight_lhold] MON_COORD tick=%u ok=%d stage=%u cached=%d "
+            "[silverlight_lhold] COORD src=%s tick=%u ok=%d stage=%u cached=%d "
             "base=0x%08x cand=0x%08x owner=0x%08x xyz=(%.2f,%.2f,%.2f)",
+            source,
             ticks,
             ok ? 1 : 0,
             static_cast<unsigned int>(snap.failStage),
@@ -186,7 +189,7 @@ int32_t TitleMonitorEntry(int32_t argc, void *argv) {
         }
 
         if (isSplatoon) {
-            ProbeCoordsFromMonitor(ticks, titleChanged);
+            ProbeCoords("mon", ticks, titleChanged);
         }
 
         ++ticks;
@@ -197,10 +200,10 @@ int32_t TitleMonitorEntry(int32_t argc, void *argv) {
     return 0;
 }
 
-WUPSConfigAPIStatus ConfigMenuOpenedCallback(WUPSConfigCategoryHandle rootHandle) {
-    (void)rootHandle;
+WUPSConfigAPICallbackStatus ConfigMenuOpenedCallback(WUPSConfigCategoryHandle root) {
+    (void)root;
     LogSummary("config_opened");
-    return WUPSCONFIG_API_RESULT_SUCCESS;
+    return WUPSCONFIG_API_CALLBACK_RESULT_SUCCESS;
 }
 
 void ConfigMenuClosedCallback() {
@@ -214,8 +217,8 @@ INITIALIZE_PLUGIN() {
     sUdpReady.store(udpOk, std::memory_order_release);
     WHBLogPrintf("[silverlight_lhold] INIT udp=%d", udpOk ? 1 : 0);
 
-    WUPSConfigAPIOptions configOptions{};
-    configOptions.numItems = 0;
+    WUPSConfigAPIOptionsV1 configOptions{};
+    configOptions.name = "Silverlight L-Hold";
     const WUPSConfigAPIStatus cfgStatus = WUPSConfigAPI_Init(
         configOptions,
         ConfigMenuOpenedCallback,
@@ -247,6 +250,11 @@ INITIALIZE_PLUGIN() {
 DEINITIALIZE_PLUGIN() {
     LogSummary("deinit");
     sMonitorRunning.store(false, std::memory_order_release);
+    OSThread *thread = &sMonitorThread;
+    if (sMonitorStartedOnce.load(std::memory_order_acquire)) {
+        int32_t exitCode = 0;
+        OSJoinThread(thread, &exitCode);
+    }
     WHBLogPrintf("[silverlight_lhold] DEINIT");
 }
 
@@ -294,6 +302,9 @@ DECL_FUNCTION(int32_t, VPADRead, int32_t chan, void *buffers, uint32_t count, in
                      splatIndex,
                      ret,
                      static_cast<unsigned long long>(titleId));
+    }
+    if (isSplatoon && (splatIndex == 0U || (splatIndex % 600U) == 0U)) {
+        ProbeCoords("vpad", splatIndex, false);
     }
     return ret;
 }
