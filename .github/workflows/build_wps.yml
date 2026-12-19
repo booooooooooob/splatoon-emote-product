@@ -11,14 +11,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitppc:latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Setup devkitPro & wut/wups environment
-        uses: devkitpro/installer-action@v2
-        with:
-          components: wiiu-dev
 
       - name: Install libnotifications (headers & static lib)
         shell: bash
@@ -60,8 +57,6 @@ jobs:
           export DEVKITPPC="${DEVKITPRO_DIR}/devkitPPC"
           export PATH="${DEVKITPPC}/bin:${PATH}"
 
-          # Makefile 側で $(LIBNOTIFICATIONS_ROOT) を参照できるように渡す
-          # 必要に応じて INCLUDES / LIBDIRS / LIBS も上書きまたは Makefile へ追記
           EXTRA_CXXFLAGS="-I${LIBNOTIFICATIONS_ROOT}/include"
           EXTRA_LDFLAGS="-L${LIBNOTIFICATIONS_ROOT}/lib -lnotifications"
 
