@@ -9,6 +9,7 @@ WUMS_ROOT   ?= $(DEVKITPRO)/wums
 
 CC          := powerpc-eabi-gcc
 CXX         := powerpc-eabi-g++
+OBJCOPY     := powerpc-eabi-objcopy
 ELF2RPL     ?= $(DEVKITPRO)/tools/bin/elf2rpl
 
 WUPS_SPECS  ?= $(firstword $(wildcard \
@@ -29,11 +30,13 @@ PROJ_DESC   := ReadCoords verification plugin for Splatoon JPN
 
 SPECS_FLAG  := $(if $(WUPS_SPECS),-specs=$(WUPS_SPECS),)
 
-# 切り分け用: make GC_SECTIONS=1 で未使用セクション除去を試す
+comma       := ,
 GC_SECTIONS ?= 0
 GC_CFLAGS   := $(if $(filter 1,$(GC_SECTIONS)),-ffunction-sections -fdata-sections,)
 GC_LDFLAGS  := $(if $(filter 1,$(GC_SECTIONS)),-Wl$(comma)--gc-sections,)
-comma       := ,
+
+# elf2rpl が .init_array (1295) で落ちる環境向けの切り分け/回避スイッチ
+STRIP_INIT_ARRAY ?= 1
 
 LIBS        := -lwups -lnotifications -lwut
 LDFLAGS     := $(SPECS_FLAG) $(GC_LDFLAGS) -L$(WUT_ROOT)/lib -L$(WUPS_ROOT)/lib -L$(WUMS_ROOT)/lib
@@ -48,6 +51,7 @@ OBJS        := $(patsubst $(SOURCES)/%.c,$(BUILD)/%.o,$(CFILES)) \
                $(patsubst $(SOURCES)/%.cpp,$(BUILD)/%.o,$(CPPFILES))
 
 ELF         := $(BUILD)/$(TARGET).elf
+ELF_CLEAN   := $(BUILD)/$(TARGET).clean.elf
 RPL         := $(BUILD)/$(TARGET).rpl
 WPS         := $(BUILD)/$(TARGET).wps
 
@@ -58,7 +62,11 @@ all: $(WPS)
 $(WPS): $(RPL)
 	@cp $< $@
 
-$(RPL): $(ELF)
+$(ELF_CLEAN): $(ELF)
+	@mkdir -p $(dir $@)
+	$(OBJCOPY) --remove-section=.init_array $< $@
+
+$(RPL): $(if $(filter 1,$(STRIP_INIT_ARRAY)),$(ELF_CLEAN),$(ELF))
 	@mkdir -p $(dir $@)
 	$(ELF2RPL) $< $@
 
