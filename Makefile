@@ -7,18 +7,6 @@ WUT_ROOT    ?= $(DEVKITPRO)/wut
 WUPS_ROOT   ?= $(DEVKITPRO)/wups
 WUMS_ROOT   ?= $(DEVKITPRO)/wums
 
-CC          := powerpc-eabi-gcc
-CXX         := powerpc-eabi-g++
-OBJCOPY     := powerpc-eabi-objcopy
-ELF2RPL     ?= $(DEVKITPRO)/tools/bin/elf2rpl
-
-WUPS_SPECS  ?= $(firstword $(wildcard \
-                 $(WUPS_ROOT)/share/wups.specs \
-                 $(WUT_ROOT)/share/wups.specs \
-                 $(DEVKITPRO)/wups/share/wups.specs \
-                 $(DEVKITPRO)/wut/share/rpl.specs \
-                 $(DEVKITPRO)/wut/share/wut.specs))
-
 TARGET      := splatoon_coords_reader
 BUILD       := build
 SOURCES     := src
@@ -28,22 +16,27 @@ PROJ_TITLE  := SplatoonCoordsReader
 PROJ_AUTHOR := LocalDev
 PROJ_DESC   := ReadCoords verification plugin for Splatoon JPN
 
-SPECS_FLAG  := $(if $(WUPS_SPECS),-specs=$(WUPS_SPECS),)
+CC          := powerpc-eabi-gcc
+CXX         := powerpc-eabi-g++
+ELF2RPL     ?= $(DEVKITPRO)/tools/bin/elf2rpl
 
-comma       := ,
-GC_SECTIONS ?= 0
-GC_CFLAGS   := $(if $(filter 1,$(GC_SECTIONS)),-ffunction-sections -fdata-sections,)
-GC_LDFLAGS  := $(if $(filter 1,$(GC_SECTIONS)),-Wl$(comma)--gc-sections,)
+WUT_SPECS   := $(WUT_ROOT)/share/wut.specs
+WUPS_SPECS  := $(WUPS_ROOT)/share/wups.specs
 
-# elf2rpl が .init_array (1295) で落ちる環境向けの切り分け/回避スイッチ
-STRIP_INIT_ARRAY ?= 1
+MACHDEP     := -mcpu=750 -meabi -mhard-float
 
-LIBS        := -lwups -lnotifications -lwut
-LDFLAGS     := $(SPECS_FLAG) $(GC_LDFLAGS) -L$(WUT_ROOT)/lib -L$(WUPS_ROOT)/lib -L$(WUMS_ROOT)/lib
+# 通知ライブラリ（環境に合わせて -lnotifications 等を調整）
+NOTIF_LIBS  := -lnotifications
+LIBS        := -lwups $(NOTIF_LIBS) -lwut
 
-CFLAGS      := -O2 -Wall -Wextra -fno-exceptions -fno-rtti -D__WIIU__ -D__WUT__ $(GC_CFLAGS) \
-               $(addprefix -I,$(INCLUDES))
+SPECS_FLAGS := $(if $(wildcard $(WUT_SPECS)),-specs=$(WUT_SPECS),) \
+               $(if $(wildcard $(WUPS_SPECS)),-specs=$(WUPS_SPECS),)
+
+CFLAGS      := $(MACHDEP) -O2 -Wall -Wextra -fno-exceptions -fno-rtti \
+               -D__WIIU__ -D__WUT__ $(addprefix -I,$(INCLUDES))
 CXXFLAGS    := $(CFLAGS) -std=c++17
+LDFLAGS     := $(MACHDEP) $(SPECS_FLAGS) -Wl,--emit-relocs \
+               -L$(WUT_ROOT)/lib -L$(WUPS_ROOT)/lib -L$(WUMS_ROOT)/lib
 
 CFILES      := $(wildcard $(SOURCES)/*.c)
 CPPFILES    := $(wildcard $(SOURCES)/*.cpp)
@@ -51,28 +44,25 @@ OBJS        := $(patsubst $(SOURCES)/%.c,$(BUILD)/%.o,$(CFILES)) \
                $(patsubst $(SOURCES)/%.cpp,$(BUILD)/%.o,$(CPPFILES))
 
 ELF         := $(BUILD)/$(TARGET).elf
-ELF_CLEAN   := $(BUILD)/$(TARGET).clean.elf
 RPL         := $(BUILD)/$(TARGET).rpl
 WPS         := $(BUILD)/$(TARGET).wps
 
-.PHONY: all clean check-tools
+.PHONY: all clean check-env
 
 all: $(WPS)
 
 $(WPS): $(RPL)
-	@cp $< $@
-
-$(ELF_CLEAN): $(ELF)
 	@mkdir -p $(dir $@)
-	$(OBJCOPY) --remove-section=.init_array $< $@
+	@cp $< $@
+	@python3 -c 'import sys; p=sys.argv[1]; data=bytearray(open(p,"rb").read()); data[8:10]=b"PL"; open(p,"wb").write(data)' $@
 
-$(RPL): $(if $(filter 1,$(STRIP_INIT_ARRAY)),$(ELF_CLEAN),$(ELF))
+$(RPL): $(ELF)
 	@mkdir -p $(dir $@)
 	$(ELF2RPL) $< $@
 
 $(ELF): $(OBJS)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(SPECS_FLAG) $(OBJS) -o $@ $(LDFLAGS) $(LIBS)
+	$(CXX) $(OBJS) $(LDFLAGS) $(LIBS) -o $@
 
 $(BUILD)/%.o: $(SOURCES)/%.cpp
 	@mkdir -p $(dir $@)
@@ -82,16 +72,9 @@ $(BUILD)/%.o: $(SOURCES)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-check-tools:
-	@echo "ELF2RPL=$(ELF2RPL)"
-	@ls -la "$(ELF2RPL)" 2>/dev/null || true
-	@echo "WUPS_SPECS=$(WUPS_SPECS)"
-	@ls -la "$(WUPS_SPECS)" 2>/dev/null || true
-	@if [ -n "$(WUPS_SPECS)" ] && [ -f "$(WUPS_SPECS)" ]; then \
-		echo "--- wups.specs ---"; \
-		cat "$(WUPS_SPECS)"; \
-	fi
-	@find "$(DEVKITPRO)" -maxdepth 4 \( -name '*.specs' -o -name '*wups*.ld' -o -name '*rpl*.ld' \) 2>/dev/null || true
+check-env:
+	@ls -la "$(WUT_SPECS)" "$(WUPS_SPECS)" "$(ELF2RPL)" 2>/dev/null || true
+	@find "$(DEVKITPRO)" -maxdepth 4 \( -name '*wups*rules*' -o -name '*.specs' -o -name '*.ld' \) 2>/dev/null || true
 
 clean:
 	rm -rf $(BUILD)
