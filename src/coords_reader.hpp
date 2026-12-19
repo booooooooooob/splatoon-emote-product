@@ -11,13 +11,25 @@ struct Vec3 {
     float z = 0.0f;
 };
 
+enum class ResolveFailStage : uint32_t {
+    None = 0,
+    ReadBaseAddr,
+    BaseOutOfRange,
+    CandidateOverflowOrRange,
+    ReadCandidate,
+    OwnerOutOfRange,
+    ReadCoords,
+    InvalidCoords,
+};
+
 struct DebugSnapshot {
-    uint32_t basePtr    = 0;
-    uint32_t candidate  = 0;
-    uint32_t owner      = 0;
-    Vec3     coords{};
-    bool     valid      = false;
-    bool     usedCached = false;
+    uint32_t         basePtr    = 0;
+    uint32_t         candidate  = 0;
+    uint32_t         owner      = 0;
+    Vec3             coords{};
+    bool             valid      = false;
+    bool             usedCached = false;
+    ResolveFailStage failStage  = ResolveFailStage::None;
 };
 
 struct ReaderConfig {
@@ -47,7 +59,10 @@ private:
     bool IsValidCoord(float value) const;
     bool ReadU32(uint32_t addr, uint32_t& out) const;
     bool ReadF32(uint32_t addr, float& out) const;
-    bool ResolveOwner(uint32_t& outBase, uint32_t& outCandidate, uint32_t& outOwner) const;
+    bool ResolveOwner(uint32_t& outBase,
+                      uint32_t& outCandidate,
+                      uint32_t& outOwner,
+                      ResolveFailStage& outFailStage) const;
 
     ReaderConfig cfg_{};
     Vec3         lastValidCoords_{};
