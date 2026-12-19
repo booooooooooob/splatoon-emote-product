@@ -2,23 +2,26 @@ ifneq ($(strip $(DEVKITPPC)),)
 export PATH := $(DEVKITPPC)/bin:$(PATH)
 endif
 
+DEVKITPRO   ?= /opt/devkitpro
+WUT_ROOT    ?= $(DEVKITPRO)/wut
+WUPS_ROOT   ?= $(DEVKITPRO)/wups
+WUMS_ROOT   ?= $(DEVKITPRO)/wums
+
 TARGET      := splatoon_coords_reader
 BUILD       := build
 SOURCES     := src
-INCLUDES    := include src
+INCLUDES    := include src $(WUT_ROOT)/include $(WUPS_ROOT)/include $(WUMS_ROOT)/include
 
 PROJ_TITLE  := SplatoonCoordsReader
 PROJ_AUTHOR := LocalDev
 PROJ_DESC   := ReadCoords verification plugin for Splatoon JPN
 
 LIBS        := -lwut
+LDFLAGS     := -L$(WUT_ROOT)/lib -L$(WUPS_ROOT)/lib -L$(WUMS_ROOT)/lib
 
-# WUPS_ROOT が環境変数にある場合はそちらを優先
-WUPS_ROOT   ?= $(WUT_ROOT)/wups
-
-CFLAGS      := -O2 -Wall -Wextra -fno-exceptions -fno-rtti -D__WIIU__ -D__WUT__
+CFLAGS      := -O2 -Wall -Wextra -fno-exceptions -fno-rtti -D__WIIU__ -D__WUT__ \
+               $(addprefix -I,$(INCLUDES))
 CXXFLAGS    := $(CFLAGS) -std=c++17
-LDFLAGS     := -L$(WUPS_ROOT)/lib
 
 CFILES      := $(wildcard $(SOURCES)/*.c)
 CPPFILES    := $(wildcard $(SOURCES)/*.cpp)
@@ -42,11 +45,11 @@ $(ELF): $(OBJS)
 
 $(BUILD)/%.o: $(SOURCES)/%.cpp
 	@mkdir -p $(dir $@)
-	$(DEVKITPPC)/bin/powerpc-eabi-g++ $(CXXFLAGS) $(addprefix -I,$(INCLUDES)) -c $< -o $@
+	$(DEVKITPPC)/bin/powerpc-eabi-g++ $(CXXFLAGS) -c $< -o $@
 
 $(BUILD)/%.o: $(SOURCES)/%.c
 	@mkdir -p $(dir $@)
-	$(DEVKITPPC)/bin/powerpc-eabi-gcc $(CFLAGS) $(addprefix -I,$(INCLUDES)) -c $< -o $@
+	$(DEVKITPPC)/bin/powerpc-eabi-gcc $(CFLAGS) -c $< -o $@
 
 clean:
 	rm -rf $(BUILD)
