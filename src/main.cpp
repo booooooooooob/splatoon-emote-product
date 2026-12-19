@@ -10,10 +10,12 @@
 #include <whb/log.h>
 #include <whb/log_udp.h>
 #include <wups.h>
+#include <wups/config.h>
+#include <wups/config_api.h>
 
 WUPS_PLUGIN_NAME("Silverlight L-Hold");
 WUPS_PLUGIN_DESCRIPTION("Splatoon JPN monitor-side CoordsReader failStage probe");
-WUPS_PLUGIN_VERSION("0.1.9");
+WUPS_PLUGIN_VERSION("0.1.10");
 WUPS_PLUGIN_AUTHOR("LocalDev");
 WUPS_PLUGIN_LICENSE("GPL");
 
@@ -34,9 +36,13 @@ std::atomic<uint32_t> sCoordOkCount{0};
 std::atomic<uint32_t> sCoordFailCount{0};
 
 uint64_t sLastTitleId = 0;
+uint64_t sMonLastTitleId = 0;
+uint32_t sMonTicks = 0;
 bool sHasLastCoordState = false;
 bool sLastCoordOk = false;
 splatoon_wups::ResolveFailStage sLastFailStage = splatoon_wups::ResolveFailStage::None;
+splatoon_wups::DebugSnapshot sLastSnap{};
+splatoon_wups::Vec3 sLastCoords{};
 splatoon_wups::CoordsReader sCoordsReader;
 
 uint64_t ExchangeLastTitleId(uint64_t newTitleId) {
@@ -52,8 +58,49 @@ void ResetCoordProbeStateLocked() {
     sHasLastCoordState = false;
     sLastCoordOk = false;
     sLastFailStage = splatoon_wups::ResolveFailStage::None;
+    sLastSnap = splatoon_wups::DebugSnapshot{};
+    sLastCoords = splatoon_wups::Vec3{};
     sCoordOkCount.store(0, std::memory_order_release);
     sCoordFailCount.store(0, std::memory_order_release);
+}
+
+void LogSummary(const char *reason) {
+    uint32_t monTicks = 0;
+    uint64_t monLastTitle = 0;
+    uint64_t trackedTitle = 0;
+    bool lastOk = false;
+    splatoon_wups::DebugSnapshot snap{};
+    splatoon_wups::Vec3 coords{};
+
+    OSFastMutex_Lock(&sStateMutex);
+    monTicks = sMonTicks;
+    monLastTitle = sMonLastTitleId;
+    trackedTitle = sLastTitleId;
+    lastOk = sLastCoordOk;
+    snap = sLastSnap;
+    coords = sLastCoords;
+    OSFastMutex_Unlock(&sStateMutex);
+
+    WHBLogPrintf(
+        "[silverlight_lhold] SUMMARY reason=%s mon_ticks=%u mon_title=0x%016llx "
+        "tracked_title=0x%016llx vpad=%u splat=%u ok=%u fail=%u last_ok=%d "
+        "stage=%u base=0x%08x cand=0x%08x owner=0x%08x xyz=(%.2f,%.2f,%.2f)",
+        reason ? reason : "unknown",
+        monTicks,
+        static_cast<unsigned long long>(monLastTitle),
+        static_cast<unsigned long long>(trackedTitle),
+        sVpadCalls.load(std::memory_order_acquire),
+        sVpadSplatoonCalls.load(std::memory_order_acquire),
+        sCoordOkCount.load(std::memory_order_acquire),
+        sCoordFailCount.load(std::memory_order_acquire),
+        lastOk ? 1 : 0,
+        static_cast<unsigned int>(snap.failStage),
+        static_cast<unsigned int>(snap.basePtr),
+        static_cast<unsigned int>(snap.candidate),
+        static_cast<unsigned int>(snap.owner),
+        static_cast<double>(coords.x),
+        static_cast<double>(coords.y),
+        static_cast<double>(coords.z));
 }
 
 void ProbeCoordsFromMonitor(uint32_t ticks, bool titleChanged) {
@@ -67,6 +114,8 @@ void ProbeCoordsFromMonitor(uint32_t ticks, bool titleChanged) {
     sHasLastCoordState = true;
     sLastCoordOk = ok;
     sLastFailStage = snap.failStage;
+    sLastSnap = snap;
+    sLastCoords = coords;
     OSFastMutex_Unlock(&sStateMutex);
 
     if (ok) {
@@ -103,12 +152,19 @@ int32_t TitleMonitorEntry(int32_t argc, void *argv) {
         const bool titleChanged = (titleId != prevTitleId);
         const bool isSplatoon = (titleId == kSplatoonJpnTitleId);
 
+        OSFastMutex_Lock(&sStateMutex);
+        sMonTicks = ticks;
+        sMonLastTitleId = titleId;
+        OSFastMutex_Unlock(&sStateMutex);
+
         if (titleChanged) {
             sVpadCalls.store(0, std::memory_order_release);
             sVpadSplatoonCalls.store(0, std::memory_order_release);
             if (isSplatoon) {
                 OSFastMutex_Lock(&sStateMutex);
                 ResetCoordProbeStateLocked();
+                sMonTicks = ticks;
+                sMonLastTitleId = titleId;
                 OSFastMutex_Unlock(&sStateMutex);
             }
             WHBLogPrintf("[silverlight_lhold] MON_TITLE 0x%016llx->0x%016llx match=%d",
@@ -140,6 +196,23 @@ int32_t TitleMonitorEntry(int32_t argc, void *argv) {
     }
     return 0;
 }
+
+WUPSConfigAPICStatus ConfigMenuOpenedCallback(WUPSConfigCategoryHandle rootHandle) {
+    WUPSConfigCategoryRef root = WUPSConfigCategoryRef(rootHandle);
+    WUPSConfigItemRef item{};
+    if (WUPSConfigItemStub_AddToCategory(
+            root,
+            "summary_note",
+            WUPSConfigItemStub::Create("Status", "Close menu to log SUMMARY", nullptr, nullptr),
+            &item) != WUPSCONFIG_API_RESULT_SUCCESS) {
+        (void)item;
+    }
+    return WUPSCONFIG_API_RESULT_SUCCESS;
+}
+
+void ConfigMenuClosedCallback() {
+    LogSummary("config_closed");
+}
 } // namespace
 
 INITIALIZE_PLUGIN() {
@@ -147,6 +220,10 @@ INITIALIZE_PLUGIN() {
     const bool udpOk = WHBLogUdpInit();
     sUdpReady.store(udpOk, std::memory_order_release);
     WHBLogPrintf("[silverlight_lhold] INIT udp=%d", udpOk ? 1 : 0);
+
+    WUPSConfigAPIOptions configOptions{};
+    configOptions.name = "Silverlight L-Hold";
+    WUPSConfigAPI_Init(configOptions, ConfigMenuOpenedCallback, ConfigMenuClosedCallback);
 
     if (!sMonitorStartedOnce.exchange(true, std::memory_order_acq_rel)) {
         sMonitorRunning.store(true, std::memory_order_release);
@@ -171,6 +248,7 @@ INITIALIZE_PLUGIN() {
 }
 
 DEINITIALIZE_PLUGIN() {
+    LogSummary("deinit");
     sMonitorRunning.store(false, std::memory_order_release);
     WHBLogPrintf("[silverlight_lhold] DEINIT");
 }
@@ -179,6 +257,7 @@ ON_APPLICATION_START() {
     const uint64_t titleId = OSGetTitleID();
     OSFastMutex_Lock(&sStateMutex);
     sLastTitleId = titleId;
+    sMonLastTitleId = titleId;
     ResetCoordProbeStateLocked();
     OSFastMutex_Unlock(&sStateMutex);
     sVpadCalls.store(0, std::memory_order_release);
@@ -190,6 +269,7 @@ ON_APPLICATION_START() {
 }
 
 ON_APPLICATION_ENDS() {
+    LogSummary("app_ends");
     OSFastMutex_Lock(&sStateMutex);
     const uint64_t prev = sLastTitleId;
     sLastTitleId = 0;
