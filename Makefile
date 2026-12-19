@@ -7,6 +7,12 @@ WUT_ROOT    ?= $(DEVKITPRO)/wut
 WUPS_ROOT   ?= $(DEVKITPRO)/wups
 WUMS_ROOT   ?= $(DEVKITPRO)/wums
 
+# devkitPro / wut 側のツール（環境に合わせて調整）
+CC          := powerpc-eabi-gcc
+CXX         := powerpc-eabi-g++
+ELF2RPL     ?= $(DEVKITPRO)/tools/bin/elf2rpl
+WUPS_SPECS  ?= $(WUT_ROOT)/share/wups.specs
+
 TARGET      := splatoon_coords_reader
 BUILD       := build
 SOURCES     := src
@@ -16,9 +22,11 @@ PROJ_TITLE  := SplatoonCoordsReader
 PROJ_AUTHOR := LocalDev
 PROJ_DESC   := ReadCoords verification plugin for Splatoon JPN
 
-# 実在する .a に合わせて調整（例: -lwups -lnotifications -lwut）
+# wups.specs がある環境では specs を優先、無ければフォールバック
+SPECS_FLAG  := $(if $(wildcard $(WUPS_SPECS)),-specs=$(WUPS_SPECS),)
+
 LIBS        := -lwups -lnotifications -lwut
-LDFLAGS     := -L$(WUT_ROOT)/lib -L$(WUPS_ROOT)/lib -L$(WUMS_ROOT)/lib
+LDFLAGS     := $(SPECS_FLAG) -L$(WUT_ROOT)/lib -L$(WUPS_ROOT)/lib -L$(WUMS_ROOT)/lib
 
 CFLAGS      := -O2 -Wall -Wextra -fno-exceptions -fno-rtti -D__WIIU__ -D__WUT__ \
                $(addprefix -I,$(INCLUDES))
@@ -30,27 +38,38 @@ OBJS        := $(patsubst $(SOURCES)/%.c,$(BUILD)/%.o,$(CFILES)) \
                $(patsubst $(SOURCES)/%.cpp,$(BUILD)/%.o,$(CPPFILES))
 
 ELF         := $(BUILD)/$(TARGET).elf
+RPL         := $(BUILD)/$(TARGET).rpl
 WPS         := $(BUILD)/$(TARGET).wps
 
-.PHONY: all clean
+.PHONY: all clean check-tools
 
 all: $(WPS)
 
-$(WPS): $(ELF)
+$(WPS): $(RPL)
+	@cp $< $@
+
+$(RPL): $(ELF)
 	@mkdir -p $(dir $@)
-	$(DEVKITPPC)/bin/powerpc-eabi-objcopy -O binary $< $@
+	$(ELF2RPL) $< $@
 
 $(ELF): $(OBJS)
 	@mkdir -p $(dir $@)
-	$(DEVKITPPC)/bin/powerpc-eabi-g++ $(CXXFLAGS) $(OBJS) $(LDFLAGS) $(LIBS) -o $@
+	$(CXX) $(CXXFLAGS) $(OBJS) $(LDFLAGS) $(LIBS) -o $@
 
 $(BUILD)/%.o: $(SOURCES)/%.cpp
 	@mkdir -p $(dir $@)
-	$(DEVKITPPC)/bin/powerpc-eabi-g++ $(CXXFLAGS) -c $< -o $@
+	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD)/%.o: $(SOURCES)/%.c
 	@mkdir -p $(dir $@)
-	$(DEVKITPPC)/bin/powerpc-eabi-gcc $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -c $< -o $@
+
+check-tools:
+	@echo "ELF2RPL=$(ELF2RPL)"
+	@ls -la "$(ELF2RPL)" 2>/dev/null || true
+	@echo "WUPS_SPECS=$(WUPS_SPECS)"
+	@ls -la "$(WUPS_SPECS)" 2>/dev/null || true
+	@find "$(DEVKITPRO)" -name '*.specs' 2>/dev/null || true
 
 clean:
 	rm -rf $(BUILD)
