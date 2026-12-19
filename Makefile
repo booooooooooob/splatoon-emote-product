@@ -32,7 +32,8 @@ SPECS_FLAG  := $(if $(WUPS_SPECS),-specs=$(WUPS_SPECS),)
 # 切り分け用: make GC_SECTIONS=1 で未使用セクション除去を試す
 GC_SECTIONS ?= 0
 GC_CFLAGS   := $(if $(filter 1,$(GC_SECTIONS)),-ffunction-sections -fdata-sections,)
-GC_LDFLAGS  := $(if $(filter 1,$(GC_SECTIONS)),-Wl,--gc-sections,)
+GC_LDFLAGS  := $(if $(filter 1,$(GC_SECTIONS)),-Wl$(comma)--gc-sections,)
+comma       := ,
 
 LIBS        := -lwups -lnotifications -lwut
 LDFLAGS     := $(SPECS_FLAG) $(GC_LDFLAGS) -L$(WUT_ROOT)/lib -L$(WUPS_ROOT)/lib -L$(WUMS_ROOT)/lib
