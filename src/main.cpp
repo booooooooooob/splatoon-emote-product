@@ -197,16 +197,9 @@ int32_t TitleMonitorEntry(int32_t argc, void *argv) {
     return 0;
 }
 
-WUPSConfigAPICStatus ConfigMenuOpenedCallback(WUPSConfigCategoryHandle rootHandle) {
-    WUPSConfigCategoryRef root = WUPSConfigCategoryRef(rootHandle);
-    WUPSConfigItemRef item{};
-    if (WUPSConfigItemStub_AddToCategory(
-            root,
-            "summary_note",
-            WUPSConfigItemStub::Create("Status", "Close menu to log SUMMARY", nullptr, nullptr),
-            &item) != WUPSCONFIG_API_RESULT_SUCCESS) {
-        (void)item;
-    }
+WUPSConfigAPIStatus ConfigMenuOpenedCallback(WUPSConfigCategoryHandle rootHandle) {
+    (void)rootHandle;
+    LogSummary("config_opened");
     return WUPSCONFIG_API_RESULT_SUCCESS;
 }
 
@@ -222,8 +215,12 @@ INITIALIZE_PLUGIN() {
     WHBLogPrintf("[silverlight_lhold] INIT udp=%d", udpOk ? 1 : 0);
 
     WUPSConfigAPIOptions configOptions{};
-    configOptions.name = "Silverlight L-Hold";
-    WUPSConfigAPI_Init(configOptions, ConfigMenuOpenedCallback, ConfigMenuClosedCallback);
+    configOptions.numItems = 0;
+    const WUPSConfigAPIStatus cfgStatus = WUPSConfigAPI_Init(
+        configOptions,
+        ConfigMenuOpenedCallback,
+        ConfigMenuClosedCallback);
+    WHBLogPrintf("[silverlight_lhold] CFG_INIT status=%d", static_cast<int>(cfgStatus));
 
     if (!sMonitorStartedOnce.exchange(true, std::memory_order_acq_rel)) {
         sMonitorRunning.store(true, std::memory_order_release);
