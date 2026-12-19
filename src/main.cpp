@@ -26,7 +26,7 @@ std::atomic<bool> sUdpReady{false};
 std::atomic<uint64_t> sLastTitleId{0};
 std::atomic<uint32_t> sVpadCalls{0};
 
-int32_t TitleMonitorEntry(int32_t argc, const char **argv) {
+int32_t TitleMonitorEntry(int32_t argc, void *argv) {
     (void)argc;
     (void)argv;
 
