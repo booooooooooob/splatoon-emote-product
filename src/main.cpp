@@ -5,8 +5,8 @@
 #include <wups.h>
 
 WUPS_PLUGIN_NAME("Silverlight L-Hold");
-WUPS_PLUGIN_DESCRIPTION("UDP log isolation build");
-WUPS_PLUGIN_VERSION("0.1.1");
+WUPS_PLUGIN_DESCRIPTION("UDP hook isolation build");
+WUPS_PLUGIN_VERSION("0.1.2");
 WUPS_PLUGIN_AUTHOR("LocalDev");
 WUPS_PLUGIN_LICENSE("GPL");
 
@@ -53,14 +53,19 @@ DECL_FUNCTION(int32_t, VPADRead, int32_t chan, void *buffers, uint32_t count, in
     if (titleId != sLastTitleId) {
         sLastTitleId = titleId;
         sVpadCalls = 0;
-        WHBLogPrintf("[silverlight_lhold] TITLE_CHANGED title=0x%016llx match=%d",
+        WHBLogPrintf("[silverlight_lhold] TITLE_CHANGED title=0x%016llx match=%d ret=%d",
                      static_cast<unsigned long long>(titleId),
-                     (titleId == kSplatoonJpnTitleId) ? 1 : 0);
+                     (titleId == kSplatoonJpnTitleId) ? 1 : 0,
+                     ret);
     }
 
-    if ((sVpadCalls % 120U) == 0U) {
-        WHBLogPrintf("[silverlight_lhold] VPADRead chan=%d ret=%d calls=%u title=0x%016llx",
-                     chan, ret, sVpadCalls, static_cast<unsigned long long>(titleId));
+    if (sVpadCalls < 5U || (sVpadCalls % 600U) == 0U || ret <= 0) {
+        WHBLogPrintf("[silverlight_lhold] VPADRead chan=%d ret=%d err=%d calls=%u title=0x%016llx",
+                     chan,
+                     ret,
+                     (error != nullptr) ? *error : -999,
+                     sVpadCalls,
+                     static_cast<unsigned long long>(titleId));
     }
     ++sVpadCalls;
     return ret;
