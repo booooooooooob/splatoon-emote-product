@@ -28,7 +28,7 @@
 
 WUPS_PLUGIN_NAME("Silverlight L-Hold");
 WUPS_PLUGIN_DESCRIPTION("Splatoon JPN CoordsReader failStage probe with L-button notification");
-WUPS_PLUGIN_VERSION("0.1.12");
+WUPS_PLUGIN_VERSION("0.1.13");
 WUPS_PLUGIN_AUTHOR("LocalDev");
 WUPS_PLUGIN_LICENSE("GPL");
 
@@ -46,6 +46,7 @@ std::atomic<bool> sUdpReady{false};
 std::atomic<bool> sNotifyReady{false};
 std::atomic<uint32_t> sVpadCalls{0};
 std::atomic<uint32_t> sVpadSplatoonCalls{0};
+std::atomic<uint32_t> sLPressedCount{0};
 std::atomic<uint32_t> sCoordOkCount{0};
 std::atomic<uint32_t> sCoordFailCount{0};
 
@@ -85,7 +86,9 @@ void InitNotificationsIfAvailable() {
     const NotificationModuleStatus status = NotificationModule_InitLibrary();
     const bool ok = (status == NOTIFICATION_MODULE_RESULT_SUCCESS);
     sNotifyReady.store(ok, std::memory_order_release);
-    WHBLogPrintf("[silverlight_lhold] NOTIF_INIT ok=%d status=%d", ok ? 1 : 0, static_cast<int>(status));
+    WHBLogPrintf("[silverlight_lhold] NOTIF_INIT ok=%d status=%d",
+                 ok ? 1 : 0,
+                 static_cast<int>(status));
 #else
     sNotifyReady.store(false, std::memory_order_release);
     WHBLogPrintf("[silverlight_lhold] NOTIF_INIT skipped (header not found)");
@@ -96,11 +99,16 @@ void SendScreenNotification(const char *msg) {
     if (msg == nullptr) {
         return;
     }
-    WHBLogPrintf("[silverlight_lhold] NOTIFY %s", msg);
+    WHBLogPrintf("[silverlight_lhold] NOTIFY_TRY %s", msg);
 #if SILVERLIGHT_HAS_NOTIFICATIONS_HEADER
-    if (sNotifyReady.load(std::memory_order_acquire)) {
-        NotificationModule_AddInfoNotification(msg);
+    if (!sNotifyReady.load(std::memory_order_acquire)) {
+        WHBLogPrintf("[silverlight_lhold] NOTIFY_SKIP not_ready");
+        return;
     }
+    const NotificationModuleStatus st = NotificationModule_AddInfoNotification(msg);
+    WHBLogPrintf("[silverlight_lhold] NOTIFY_RET status=%d", static_cast<int>(st));
+#else
+    WHBLogPrintf("[silverlight_lhold] NOTIFY_SKIP no_header");
 #endif
 }
 
@@ -123,7 +131,7 @@ void LogSummary(const char *reason) {
 
     WHBLogPrintf(
         "[silverlight_lhold] SUMMARY reason=%s mon_ticks=%u mon_title=0x%016llx "
-        "tracked_title=0x%016llx vpad=%u splat=%u ok=%u fail=%u last_ok=%d "
+        "tracked_title=0x%016llx vpad=%u splat=%u l_press=%u ok=%u fail=%u last_ok=%d "
         "stage=%u base=0x%08x cand=0x%08x owner=0x%08x xyz=(%.2f,%.2f,%.2f)",
         reason ? reason : "unknown",
         monTicks,
@@ -131,6 +139,7 @@ void LogSummary(const char *reason) {
         static_cast<unsigned long long>(trackedTitle),
         sVpadCalls.load(std::memory_order_acquire),
         sVpadSplatoonCalls.load(std::memory_order_acquire),
+        sLPressedCount.load(std::memory_order_acquire),
         sCoordOkCount.load(std::memory_order_acquire),
         sCoordFailCount.load(std::memory_order_acquire),
         lastOk ? 1 : 0,
@@ -196,6 +205,8 @@ void MaybeNotifyOnLButton(const VPADStatus *status, int32_t ret, uint64_t curren
         return;
     }
 
+    const uint32_t lCount = sLPressedCount.fetch_add(1, std::memory_order_acq_rel) + 1U;
+
     const OSTime now = OSGetSystemTime();
     if (sLastNotifyTime != 0 && (now - sLastNotifyTime) < OSMillisecondsToTicks(1500)) {
         return;
@@ -224,7 +235,8 @@ void MaybeNotifyOnLButton(const VPADStatus *status, int32_t ret, uint64_t curren
     std::snprintf(
         buf,
         sizeof(buf),
-        "m=%d t=%08x mt=%08x tick=%u ok=%d st=%u b=%08x o=%08x (%.1f,%.1f,%.1f)",
+        "L#%u m=%d t=%08x mt=%08x tick=%u ok=%d st=%u b=%08x o=%08x (%.1f,%.1f,%.1f)",
+        lCount,
         match,
         static_cast<unsigned int>(titleLow),
         static_cast<unsigned int>(monLow),
@@ -274,12 +286,13 @@ int32_t TitleMonitorEntry(int32_t argc, void *argv) {
 
         if ((ticks % 5U) == 0U) {
             WHBLogPrintf("[silverlight_lhold] MON_ALIVE tick=%u title=0x%016llx match=%d "
-                         "vpad=%u splat=%u ok=%u fail=%u",
+                         "vpad=%u splat=%u l_press=%u ok=%u fail=%u",
                          ticks,
                          static_cast<unsigned long long>(titleId),
                          isSplatoon ? 1 : 0,
                          sVpadCalls.load(std::memory_order_acquire),
                          sVpadSplatoonCalls.load(std::memory_order_acquire),
+                         sLPressedCount.load(std::memory_order_acquire),
                          sCoordOkCount.load(std::memory_order_acquire),
                          sCoordFailCount.load(std::memory_order_acquire));
         }
@@ -365,6 +378,7 @@ ON_APPLICATION_START() {
     OSFastMutex_Unlock(&sStateMutex);
     sVpadCalls.store(0, std::memory_order_release);
     sVpadSplatoonCalls.store(0, std::memory_order_release);
+    sLPressedCount.store(0, std::memory_order_release);
 
     WHBLogPrintf("[silverlight_lhold] APP_START title=0x%016llx match=%d",
                  static_cast<unsigned long long>(titleId),
@@ -381,6 +395,7 @@ ON_APPLICATION_ENDS() {
     OSFastMutex_Unlock(&sStateMutex);
     sVpadCalls.store(0, std::memory_order_release);
     sVpadSplatoonCalls.store(0, std::memory_order_release);
+    sLPressedCount.store(0, std::memory_order_release);
 
     WHBLogPrintf("[silverlight_lhold] APP_ENDS prev=0x%016llx",
                  static_cast<unsigned long long>(prev));
