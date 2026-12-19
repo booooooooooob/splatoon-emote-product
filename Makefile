@@ -1,129 +1,47 @@
-#-------------------------------------------------------------------------------
-.SUFFIXES:
-#-------------------------------------------------------------------------------
-
 ifeq ($(strip $(DEVKITPRO)),)
-$(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitpro")
+$(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitPro")
 endif
-
-TOPDIR ?= $(CURDIR)
 
 include $(DEVKITPRO)/wups/share/wups_rules
 
-WUPS_ROOT ?= $(DEVKITPRO)/wups
-WUT_ROOT  := $(DEVKITPRO)/wut
-WUMS_ROOT := $(DEVKITPRO)/wums
+TARGET      := $(notdir $(CURDIR))
+BUILD       := build
+SOURCES     := src
+INCLUDES    := include
+DATA        := data
 
-#-------------------------------------------------------------------------------
-# TARGET is the name of the output
-# BUILD is the directory where object files & intermediate files will be placed
-# SOURCES is a list of directories containing source code
-# DATA is a list of directories containing data files
-# INCLUDES is a list of directories containing header files
-#-------------------------------------------------------------------------------
-TARGET		:=	silverlight_lhold
-BUILD		:=	build
-SOURCES		:=	src
-DATA		:=	data
-INCLUDES	:=	src
-
-#-------------------------------------------------------------------------------
-# options for code generation
-#-------------------------------------------------------------------------------
-CFLAGS	:=	-g -Wall -O2 -ffunction-sections \
-			$(MACHDEP)
-
-CFLAGS	+=	$(INCLUDE) -D__WIIU__ -D__WUT__ -D__WUPS__
-
-CXXFLAGS	:=	$(CFLAGS) -std=gnu++17
-
-ASFLAGS	:=	-g $(ARCH)
-LDFLAGS	=	-g $(ARCH) $(RPXSPECS) -Wl,-Map,$(notdir $*.map) $(WUPSSPECS)
-
-ifeq ($(DEBUG),1)
-CXXFLAGS += -DDEBUG -g
-CFLAGS += -DDEBUG -g
+ifneq ($(strip $(LIBNOTIFICATIONS_ROOT)),)
+INCLUDES    += $(LIBNOTIFICATIONS_ROOT)/include
+LIBDIRS     += $(LIBNOTIFICATIONS_ROOT)/lib
 endif
 
-ifeq ($(DEBUG),VERBOSE)
-CXXFLAGS += -DDEBUG -DVERBOSE_DEBUG -g
-CFLAGS += -DDEBUG -DVERBOSE_DEBUG -g
+export WUT_ROOT  := $(DEVKITPRO)/wut
+export WUPS_ROOT := $(DEVKITPRO)/wups
+
+CFLAGS      := -O2 -Wall -Wextra $(MACHDEP) $(INCLUDE)
+CXXFLAGS    := -O2 -Wall -Wextra -std=c++20 $(MACHDEP) $(INCLUDE)
+LDFLAGS     := $(MACHDEP)
+
+LIBS        := -lwups -lnotifications -lwhb -lwut -lm
+
+ifneq ($(strip $(LIBDIRS)),)
+LIBDIRS_FLAGS := $(foreach dir,$(LIBDIRS),-L$(dir))
+LDFLAGS       += $(LIBDIRS_FLAGS)
 endif
 
-LIBS	:=	-lnotifications -lwups -lwut
-
-#-------------------------------------------------------------------------------
-# list of directories containing libraries, this must be the top level
-# containing include and lib
-#-------------------------------------------------------------------------------
-LIBDIRS	:=	$(PORTLIBS) $(WUPS_ROOT) $(WUT_ROOT) $(WUMS_ROOT)
-
-#-------------------------------------------------------------------------------
-# no real need to edit anything past this point unless you need to add additional
-# rules for different file extensions
-#-------------------------------------------------------------------------------
-ifneq ($(BUILD),$(notdir $(CURDIR)))
-#-------------------------------------------------------------------------------
-
-export OUTPUT	:=	$(CURDIR)/$(TARGET)
-export TOPDIR	:=	$(CURDIR)
-
-export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
-			$(foreach dir,$(DATA),$(CURDIR)/$(dir))
-
-export DEPSDIR	:=	$(CURDIR)/$(BUILD)
-
-CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
-CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
-SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
-BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
-
-#-------------------------------------------------------------------------------
-# use CXX for linking C++ projects, CC for standard C
-#-------------------------------------------------------------------------------
-ifeq ($(strip $(CPPFILES)),)
-#-------------------------------------------------------------------------------
-	export LD	:=	$(CC)
-#-------------------------------------------------------------------------------
-else
-#-------------------------------------------------------------------------------
-	export LD	:=	$(CXX)
-#-------------------------------------------------------------------------------
+ifneq ($(strip $(INCLUDES)),)
+INCLUDES_FLAGS := $(foreach dir,$(INCLUDES),-I$(dir))
+CFLAGS         += $(INCLUDES_FLAGS)
+CXXFLAGS       += $(INCLUDES_FLAGS)
 endif
-#-------------------------------------------------------------------------------
 
-export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
-export OFILES_SRC	:=	$(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
-export OFILES 	:=	$(OFILES_BIN) $(OFILES_SRC)
-export HFILES_BIN	:=	$(addsuffix .h,$(subst .,_,$(BINFILES)))
+# wups_rules 側の標準ターゲットへ委譲（環境により wps / elf ターゲット名が異なる場合は調整）
+.PHONY: all clean build
 
-export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
-			$(foreach dir,$(LIBDIRS),-I$(dir)/include) \
-			-I$(CURDIR)/$(BUILD)
+all: $(TARGET).wps
 
-export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+$(TARGET).wps:
+	$(MAKE) -f $(DEVKITPRO)/wups/share/wups_rules TARGET=$(TARGET) BUILD=$(BUILD) SOURCES=$(SOURCES) LIBS="$(LIBS)" LDFLAGS="$(LDFLAGS)"
 
-.PHONY: $(BUILD) clean all
-
-#-------------------------------------------------------------------------------
-all: $(BUILD)
-
-$(BUILD):
-	@[ -d $@ ] || mkdir -p $@
-	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
-
-#-------------------------------------------------------------------------------
 clean:
-	@echo clean ...
-	@rm -rf $(BUILD) $(TARGET).wps $(TARGET).elf
-
-#-------------------------------------------------------------------------------
-else
-
--include $(DEPENDS)
-
-#-------------------------------------------------------------------------------
-$(OUTPUT).wps	:	$(OUTPUT).elf
-$(OUTPUT).elf	:	$(OFILES)
-
-endif
+	rm -rf $(BUILD) $(TARGET).wps $(TARGET).elf
