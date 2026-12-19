@@ -12,8 +12,8 @@ CXX         := powerpc-eabi-g++
 ELF2RPL     ?= $(DEVKITPRO)/tools/bin/elf2rpl
 
 WUPS_SPECS  ?= $(firstword $(wildcard \
-                 $(WUT_ROOT)/share/wups.specs \
                  $(WUPS_ROOT)/share/wups.specs \
+                 $(WUT_ROOT)/share/wups.specs \
                  $(DEVKITPRO)/wups/share/wups.specs \
                  $(DEVKITPRO)/wut/share/rpl.specs \
                  $(DEVKITPRO)/wut/share/wut.specs))
@@ -29,10 +29,15 @@ PROJ_DESC   := ReadCoords verification plugin for Splatoon JPN
 
 SPECS_FLAG  := $(if $(WUPS_SPECS),-specs=$(WUPS_SPECS),)
 
-LIBS        := -lwups -lnotifications -lwut
-LDFLAGS     := $(SPECS_FLAG) -L$(WUT_ROOT)/lib -L$(WUPS_ROOT)/lib -L$(WUMS_ROOT)/lib
+# 切り分け用: make GC_SECTIONS=1 で未使用セクション除去を試す
+GC_SECTIONS ?= 0
+GC_CFLAGS   := $(if $(filter 1,$(GC_SECTIONS)),-ffunction-sections -fdata-sections,)
+GC_LDFLAGS  := $(if $(filter 1,$(GC_SECTIONS)),-Wl,--gc-sections,)
 
-CFLAGS      := -O2 -Wall -Wextra -fno-exceptions -fno-rtti -D__WIIU__ -D__WUT__ \
+LIBS        := -lwups -lnotifications -lwut
+LDFLAGS     := $(SPECS_FLAG) $(GC_LDFLAGS) -L$(WUT_ROOT)/lib -L$(WUPS_ROOT)/lib -L$(WUMS_ROOT)/lib
+
+CFLAGS      := -O2 -Wall -Wextra -fno-exceptions -fno-rtti -D__WIIU__ -D__WUT__ $(GC_CFLAGS) \
                $(addprefix -I,$(INCLUDES))
 CXXFLAGS    := $(CFLAGS) -std=c++17
 
@@ -58,7 +63,7 @@ $(RPL): $(ELF)
 
 $(ELF): $(OBJS)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(OBJS) $(LDFLAGS) $(LIBS) -o $@
+	$(CXX) $(CXXFLAGS) $(SPECS_FLAG) $(OBJS) -o $@ $(LDFLAGS) $(LIBS)
 
 $(BUILD)/%.o: $(SOURCES)/%.cpp
 	@mkdir -p $(dir $@)
@@ -73,6 +78,10 @@ check-tools:
 	@ls -la "$(ELF2RPL)" 2>/dev/null || true
 	@echo "WUPS_SPECS=$(WUPS_SPECS)"
 	@ls -la "$(WUPS_SPECS)" 2>/dev/null || true
+	@if [ -n "$(WUPS_SPECS)" ] && [ -f "$(WUPS_SPECS)" ]; then \
+		echo "--- wups.specs ---"; \
+		cat "$(WUPS_SPECS)"; \
+	fi
 	@find "$(DEVKITPRO)" -maxdepth 4 \( -name '*.specs' -o -name '*wups*.ld' -o -name '*rpl*.ld' \) 2>/dev/null || true
 
 clean:
