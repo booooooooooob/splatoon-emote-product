@@ -22,7 +22,7 @@ jobs:
       - name: Build plugin (.wps) inside container
         run: |
           set -euo pipefail
-          rm -rf dist build *.wps *.elf
+          rm -rf dist build *.wps *.elf *.rpx
           mkdir -p dist
 
           docker run --rm \
@@ -31,11 +31,26 @@ jobs:
             silverlight-wups:latest \
             bash -lc '
               set -euo pipefail
-              rm -rf build *.wps *.elf
+              echo "=== wups_rules targets ==="
+              ls -la /opt/devkitpro/wups/share/
+              grep -nE "^[a-zA-Z0-9_.-]+:" /opt/devkitpro/wups/share/wups_rules | head -n 30 || true
+
+              echo "=== env check ==="
+              env | grep -E "DEVKIT|WUT|WUPS|LIBNOTIF" || true
+
+              echo "=== make dry-run ==="
+              make -n || true
+
+              echo "=== make build ==="
               make -j"$(nproc)"
-              echo "--- Built artifacts ---"
-              find . -maxdepth 4 \( -name "*.wps" -o -name "*.elf" \) -ls
+
+              echo "=== built artifacts ==="
+              find . -maxdepth 4 \( -name "*.wps" -o -name "*.elf" -o -name "*.rpx" \) -ls
             '
+
+          WPS_COUNT="$(find . -maxdepth 4 -name "*.wps" | wc -l)"
+          echo "WPS_COUNT=${WPS_COUNT}"
+          test "${WPS_COUNT}" -gt 0
 
           find . -maxdepth 4 -name "*.wps" -exec cp -v {} dist/ \;
           ls -la dist/
