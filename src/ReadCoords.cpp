@@ -1,6 +1,6 @@
 #include "coords_reader.hpp"
 
-#include <coreinit/debug.h>
+#include <coreinit/memorymap.h>
 
 namespace splatoon_wups {
 
@@ -11,7 +11,7 @@ bool CoordsReader::IsValidPtr(uint32_t addr) const {
     if (addr < cfg_.rangeMin || addr >= cfg_.rangeMax) {
         return false;
     }
-    return OSIsAddressValid(reinterpret_cast<const void*>(addr)) != 0;
+    return OSEffectiveToPhysical(addr) != 0;
 }
 
 bool CoordsReader::IsValidCoord(float value) const {
@@ -45,7 +45,6 @@ bool CoordsReader::ResolveOwner(uint32_t& outBase,
     outOwner = 0;
     outFailStage = ResolveFailStage::None;
 
-    // 1. basePointerAddr 自体のアドレスから 32-bit ベース値を取得
     uint32_t base = 0;
     if (!ReadU32(cfg_.basePointerAddr, base)) {
         outFailStage = ResolveFailStage::ReadBaseAddr;
@@ -58,7 +57,6 @@ bool CoordsReader::ResolveOwner(uint32_t& outBase,
         return false;
     }
 
-    // 2. ownerOffset を加算した候補アドレスのオーバーフローと範囲を確認
     const uint64_t candidate64 = static_cast<uint64_t>(base) + static_cast<uint64_t>(cfg_.ownerOffset);
     if (candidate64 > 0xFFFFFFFFULL || candidate64 < cfg_.rangeMin || candidate64 >= cfg_.rangeMax) {
         outFailStage = ResolveFailStage::CandidateOverflowOrRange;
@@ -72,7 +70,6 @@ bool CoordsReader::ResolveOwner(uint32_t& outBase,
     }
     outCandidate = candidate;
 
-    // 3. 候補アドレスを 1 段デリファレンスして owner を確定（フォールバックなし）
     uint32_t owner = 0;
     if (!ReadU32(candidate, owner)) {
         outFailStage = ResolveFailStage::ReadCandidate;
