@@ -25,3 +25,7 @@ CFLAGS      += -I$(LIBNOTIFICATIONS_ROOT)/include
 CXXFLAGS    += -I$(LIBNOTIFICATIONS_ROOT)/include
 LDFLAGS     += -L$(LIBNOTIFICATIONS_ROOT)/lib
 endif
+
+.PHONY: clean
+clean:
+	rm -rf $(BUILD) $(TARGET).wps $(TARGET).elf
