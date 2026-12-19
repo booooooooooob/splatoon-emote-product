@@ -7,11 +7,16 @@ WUT_ROOT    ?= $(DEVKITPRO)/wut
 WUPS_ROOT   ?= $(DEVKITPRO)/wups
 WUMS_ROOT   ?= $(DEVKITPRO)/wums
 
-# devkitPro / wut 側のツール（環境に合わせて調整）
 CC          := powerpc-eabi-gcc
 CXX         := powerpc-eabi-g++
 ELF2RPL     ?= $(DEVKITPRO)/tools/bin/elf2rpl
-WUPS_SPECS  ?= $(WUT_ROOT)/share/wups.specs
+
+WUPS_SPECS  ?= $(firstword $(wildcard \
+                 $(WUT_ROOT)/share/wups.specs \
+                 $(WUPS_ROOT)/share/wups.specs \
+                 $(DEVKITPRO)/wups/share/wups.specs \
+                 $(DEVKITPRO)/wut/share/rpl.specs \
+                 $(DEVKITPRO)/wut/share/wut.specs))
 
 TARGET      := splatoon_coords_reader
 BUILD       := build
@@ -22,8 +27,7 @@ PROJ_TITLE  := SplatoonCoordsReader
 PROJ_AUTHOR := LocalDev
 PROJ_DESC   := ReadCoords verification plugin for Splatoon JPN
 
-# wups.specs がある環境では specs を優先、無ければフォールバック
-SPECS_FLAG  := $(if $(wildcard $(WUPS_SPECS)),-specs=$(WUPS_SPECS),)
+SPECS_FLAG  := $(if $(WUPS_SPECS),-specs=$(WUPS_SPECS),)
 
 LIBS        := -lwups -lnotifications -lwut
 LDFLAGS     := $(SPECS_FLAG) -L$(WUT_ROOT)/lib -L$(WUPS_ROOT)/lib -L$(WUMS_ROOT)/lib
@@ -69,7 +73,7 @@ check-tools:
 	@ls -la "$(ELF2RPL)" 2>/dev/null || true
 	@echo "WUPS_SPECS=$(WUPS_SPECS)"
 	@ls -la "$(WUPS_SPECS)" 2>/dev/null || true
-	@find "$(DEVKITPRO)" -name '*.specs' 2>/dev/null || true
+	@find "$(DEVKITPRO)" -maxdepth 4 \( -name '*.specs' -o -name '*wups*.ld' -o -name '*rpl*.ld' \) 2>/dev/null || true
 
 clean:
 	rm -rf $(BUILD)
