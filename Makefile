@@ -1,129 +1,52 @@
-#-------------------------------------------------------------------------------
-.SUFFIXES:
-#-------------------------------------------------------------------------------
-
-ifeq ($(strip $(DEVKITPRO)),)
-$(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitpro")
+ifneq ($(strip $(DEVKITPPC)),)
+export PATH := $(DEVKITPPC)/bin:$(PATH)
 endif
 
-TOPDIR ?= $(CURDIR)
+TARGET      := splatoon_coords_reader
+BUILD       := build
+SOURCES     := src
+INCLUDES    := include src
 
-include $(DEVKITPRO)/wups/share/wups_rules
+PROJ_TITLE  := SplatoonCoordsReader
+PROJ_AUTHOR := LocalDev
+PROJ_DESC   := ReadCoords verification plugin for Splatoon JPN
 
-WUPS_ROOT ?= $(DEVKITPRO)/wups
-WUT_ROOT  := $(DEVKITPRO)/wut
-WUMS_ROOT := $(DEVKITPRO)/wums
+LIBS        := -lwut
 
-#-------------------------------------------------------------------------------
-# TARGET is the name of the output
-# BUILD is the directory where object files & intermediate files will be placed
-# SOURCES is a list of directories containing source code
-# DATA is a list of directories containing data files
-# INCLUDES is a list of directories containing header files
-#-------------------------------------------------------------------------------
-TARGET		:=	silverlight_lhold
-BUILD		:=	build
-SOURCES		:=	src
-DATA		:=	data
-INCLUDES	:=	src
+# WUPS_ROOT が環境変数にある場合はそちらを優先
+WUPS_ROOT   ?= $(WUT_ROOT)/wups
 
-#-------------------------------------------------------------------------------
-# options for code generation
-#-------------------------------------------------------------------------------
-CFLAGS	:=	-g -Wall -O2 -ffunction-sections \
-			$(MACHDEP)
+CFLAGS      := -O2 -Wall -Wextra -fno-exceptions -fno-rtti -D__WIIU__ -D__WUT__
+CXXFLAGS    := $(CFLAGS) -std=c++17
+LDFLAGS     := -L$(WUPS_ROOT)/lib
 
-CFLAGS	+=	$(INCLUDE) -D__WIIU__ -D__WUT__ -D__WUPS__
+CFILES      := $(wildcard $(SOURCES)/*.c)
+CPPFILES    := $(wildcard $(SOURCES)/*.cpp)
+OBJS        := $(patsubst $(SOURCES)/%.c,$(BUILD)/%.o,$(CFILES)) \
+               $(patsubst $(SOURCES)/%.cpp,$(BUILD)/%.o,$(CPPFILES))
 
-CXXFLAGS	:=	$(CFLAGS) -std=gnu++17
+ELF         := $(BUILD)/$(TARGET).elf
+WPS         := $(BUILD)/$(TARGET).wps
 
-ASFLAGS	:=	-g $(ARCH)
-LDFLAGS	=	-g $(ARCH) $(RPXSPECS) -Wl,-Map,$(notdir $*.map) $(WUPSSPECS)
+.PHONY: all clean
 
-ifeq ($(DEBUG),1)
-CXXFLAGS += -DDEBUG -g
-CFLAGS += -DDEBUG -g
-endif
+all: $(WPS)
 
-ifeq ($(DEBUG),VERBOSE)
-CXXFLAGS += -DDEBUG -DVERBOSE_DEBUG -g
-CFLAGS += -DDEBUG -DVERBOSE_DEBUG -g
-endif
+$(WPS): $(ELF)
+	@mkdir -p $(dir $@)
+	$(DEVKITPPC)/bin/powerpc-eabi-objcopy -O binary $< $@
 
-LIBS	:=	-lnotifications -lwups -lwut
+$(ELF): $(OBJS)
+	@mkdir -p $(dir $@)
+	$(DEVKITPPC)/bin/powerpc-eabi-g++ $(CXXFLAGS) $(OBJS) $(LDFLAGS) $(LIBS) -o $@
 
-#-------------------------------------------------------------------------------
-# list of directories containing libraries, this must be the top level
-# containing include and lib
-#-------------------------------------------------------------------------------
-LIBDIRS	:=	$(PORTLIBS) $(WUPS_ROOT) $(WUT_ROOT) $(WUMS_ROOT)
+$(BUILD)/%.o: $(SOURCES)/%.cpp
+	@mkdir -p $(dir $@)
+	$(DEVKITPPC)/bin/powerpc-eabi-g++ $(CXXFLAGS) $(addprefix -I,$(INCLUDES)) -c $< -o $@
 
-#-------------------------------------------------------------------------------
-# no real need to edit anything past this point unless you need to add additional
-# rules for different file extensions
-#-------------------------------------------------------------------------------
-ifneq ($(BUILD),$(notdir $(CURDIR)))
-#-------------------------------------------------------------------------------
+$(BUILD)/%.o: $(SOURCES)/%.c
+	@mkdir -p $(dir $@)
+	$(DEVKITPPC)/bin/powerpc-eabi-gcc $(CFLAGS) $(addprefix -I,$(INCLUDES)) -c $< -o $@
 
-export OUTPUT	:=	$(CURDIR)/$(TARGET)
-export TOPDIR	:=	$(CURDIR)
-
-export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
-			$(foreach dir,$(DATA),$(CURDIR)/$(dir))
-
-export DEPSDIR	:=	$(CURDIR)/$(BUILD)
-
-CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
-CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
-SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
-BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
-
-#-------------------------------------------------------------------------------
-# use CXX for linking C++ projects, CC for standard C
-#-------------------------------------------------------------------------------
-ifeq ($(strip $(CPPFILES)),)
-#-------------------------------------------------------------------------------
-	export LD	:=	$(CC)
-#-------------------------------------------------------------------------------
-else
-#-------------------------------------------------------------------------------
-	export LD	:=	$(CXX)
-#-------------------------------------------------------------------------------
-endif
-#-------------------------------------------------------------------------------
-
-export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
-export OFILES_SRC	:=	$(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
-export OFILES 	:=	$(OFILES_BIN) $(OFILES_SRC)
-export HFILES_BIN	:=	$(addsuffix .h,$(subst .,_,$(BINFILES)))
-
-export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
-			$(foreach dir,$(LIBDIRS),-I$(dir)/include) \
-			-I$(CURDIR)/$(BUILD)
-
-export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
-
-.PHONY: $(BUILD) clean all
-
-#-------------------------------------------------------------------------------
-all: $(BUILD)
-
-$(BUILD):
-	@[ -d $@ ] || mkdir -p $@
-	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
-
-#-------------------------------------------------------------------------------
 clean:
-	@echo clean ...
-	@rm -rf $(BUILD) $(TARGET).wps $(TARGET).elf
-
-#-------------------------------------------------------------------------------
-else
-
--include $(DEPENDS)
-
-#-------------------------------------------------------------------------------
-$(OUTPUT).wps	:	$(OUTPUT).elf
-$(OUTPUT).elf	:	$(OFILES)
-
-endif
+	rm -rf $(BUILD)
