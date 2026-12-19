@@ -16,7 +16,8 @@ PROJ_TITLE  := SplatoonCoordsReader
 PROJ_AUTHOR := LocalDev
 PROJ_DESC   := ReadCoords verification plugin for Splatoon JPN
 
-LIBS        := -lwut
+# 実在する .a に合わせて調整（例: -lwups -lnotifications -lwut）
+LIBS        := -lwups -lnotifications -lwut
 LDFLAGS     := -L$(WUT_ROOT)/lib -L$(WUPS_ROOT)/lib -L$(WUMS_ROOT)/lib
 
 CFLAGS      := -O2 -Wall -Wextra -fno-exceptions -fno-rtti -D__WIIU__ -D__WUT__ \
