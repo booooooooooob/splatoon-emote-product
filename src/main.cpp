@@ -29,17 +29,17 @@ uint64_t sLastTitleId = 0;
 std::atomic<uint32_t> sVpadCalls{0};
 
 uint64_t ExchangeLastTitleId(uint64_t newTitleId) {
-    OSFastMutexLock(&sTitleMutex);
+    OSFastMutex_Lock(&sTitleMutex);
     const uint64_t prev = sLastTitleId;
     sLastTitleId = newTitleId;
-    OSFastMutexUnlock(&sTitleMutex);
+    OSFastMutex_Unlock(&sTitleMutex);
     return prev;
 }
 
 void StoreLastTitleId(uint64_t newTitleId) {
-    OSFastMutexLock(&sTitleMutex);
+    OSFastMutex_Lock(&sTitleMutex);
     sLastTitleId = newTitleId;
-    OSFastMutexUnlock(&sTitleMutex);
+    OSFastMutex_Unlock(&sTitleMutex);
 }
 
 int32_t TitleMonitorEntry(int32_t argc, void *argv) {
@@ -119,7 +119,7 @@ void StopMonitorThread() {
 } // namespace
 
 INITIALIZE_PLUGIN() {
-    OSFastMutexInit(&sTitleMutex, nullptr);
+    OSFastMutex_Init(&sTitleMutex, nullptr);
     const bool udpOk = WHBLogUdpInit();
     sUdpReady.store(udpOk, std::memory_order_release);
     WHBLogPrintf("[silverlight_lhold] INITIALIZE_PLUGIN udp=%d", udpOk ? 1 : 0);
