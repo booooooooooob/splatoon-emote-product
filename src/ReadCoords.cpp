@@ -1,33 +1,19 @@
-#include <cstdint>
-#include <cmath>
+#include "coords_reader.hpp"
 
-struct Vec3 {
-    float x;
-    float y;
-    float z;
-};
+namespace splatoon_wups {
 
-namespace {
-
-constexpr uint32_t kBasePointerAddr = 0x102EFA64; // 検証用起点（実機で差し替える場合はここを変更）[span_2](start_span)[span_2](end_span)
-constexpr uint32_t kOwnerOffset     = 0x106E46E8; // 連鎖オフセット[span_3](start_span)[span_3](end_span)
-constexpr uint32_t kCoordOffsetX    = 0x248;      // owner + 0x248 (X)[span_4](start_span)[span_4](end_span)
-constexpr uint32_t kCoordOffsetY    = 0x24C;      // owner + 0x24C (Y)[span_5](start_span)[span_5](end_span)
-constexpr uint32_t kCoordOffsetZ    = 0x250;      // owner + 0x250 (Z)[span_6](start_span)[span_6](end_span)
-
-// Wii U (Cafe) 側の一般的な有効データ領域の目安（環境に合わせて要調整）
-inline bool IsValidPtr(uint32_t addr) {
-    if (addr == 0 || (addr & 0x3) != 0) {
+bool CoordsReader::IsValidPtr(uint32_t addr) const {
+    if (addr == 0 || (addr & 0x3u) != 0) {
         return false;
     }
-    return (addr >= 0x0E000000 && addr < 0x50000000);
+    return (addr >= cfg_.rangeMin && addr < cfg_.rangeMax);
 }
 
-inline bool IsValidCoord(float v) {
-    return std::isfinite(v) && (std::fabs(v) < 100000.0f);
+bool CoordsReader::IsValidCoord(float value) const {
+    return std::isfinite(value) && (std::fabs(value) < cfg_.maxAbsCoord);
 }
 
-inline bool ReadU32(uint32_t addr, uint32_t& out) {
+bool CoordsReader::ReadU32(uint32_t addr, uint32_t& out) const {
     if (!IsValidPtr(addr)) {
         return false;
     }
@@ -36,7 +22,7 @@ inline bool ReadU32(uint32_t addr, uint32_t& out) {
     return true;
 }
 
-inline bool ReadF32(uint32_t addr, float& out) {
+bool CoordsReader::ReadF32(uint32_t addr, float& out) const {
     if (!IsValidPtr(addr)) {
         return false;
     }
@@ -45,20 +31,20 @@ inline bool ReadF32(uint32_t addr, float& out) {
     return true;
 }
 
-// 必要に応じて、Cafeコードハンドラ（30000000 / 31000000）と同じ解決順に合わせて調整
-bool ResolveOwner(uint32_t& outOwner) {
+bool CoordsReader::ResolveOwner(uint32_t& outBase, uint32_t& outCandidate, uint32_t& outOwner) const {
     uint32_t base = 0;
-    if (!ReadU32(kBasePointerAddr, base)) {
+    if (!ReadU32(cfg_.basePointerAddr, base)) {
         return false;
     }
+    outBase = base;
 
-    // base がポインタとして有効なら加算、そうでなければそのまま扱う切り分け用
-    uint32_t candidate = base + kOwnerOffset;
+    const uint32_t candidate = base + cfg_.ownerOffset;
     if (!IsValidPtr(candidate)) {
         return false;
     }
+    outCandidate = candidate;
 
-    // 実機で candidate が構造体直アドレスか、さらに1段デリファレンスが必要かを確認して使い分ける
+    // 1段デリファレンスが有効なポインタなら owner として採用し、非ポインタなら候補をそのまま返す
     uint32_t deref = 0;
     if (ReadU32(candidate, deref) && IsValidPtr(deref)) {
         outOwner = deref;
@@ -69,30 +55,60 @@ bool ResolveOwner(uint32_t& outOwner) {
     return true;
 }
 
-} // namespace
-
-bool ReadCoords(Vec3& outCoords, Vec3& lastValidCoords, bool& hasLastValid) {
+bool CoordsReader::ReadCoords(Vec3& outCoords, DebugSnapshot* outDebug) {
+    DebugSnapshot snap{};
     uint32_t owner = 0;
-    if (!ResolveOwner(owner)) {
-        outCoords = lastValidCoords;
+
+    if (!ResolveOwner(snap.basePtr, snap.candidate, owner)) {
+        snap.owner      = lastValidOwner_;
+        snap.coords     = lastValidCoords_;
+        snap.valid      = false;
+        snap.usedCached = hasLastValid_;
+        outCoords       = lastValidCoords_;
+        if (outDebug) {
+            *outDebug = snap;
+        }
         return false;
     }
+
+    snap.owner = owner;
 
     Vec3 current{};
-    if (!ReadF32(owner + kCoordOffsetX, current.x) ||
-        !ReadF32(owner + kCoordOffsetY, current.y) ||
-        !ReadF32(owner + kCoordOffsetZ, current.z)) {
-        outCoords = lastValidCoords;
+    if (!ReadF32(owner + cfg_.coordOffsetX, current.x) ||
+        !ReadF32(owner + cfg_.coordOffsetY, current.y) ||
+        !ReadF32(owner + cfg_.coordOffsetZ, current.z) ||
+        !IsValidCoord(current.x) ||
+        !IsValidCoord(current.y) ||
+        !IsValidCoord(current.z)) {
+        snap.coords     = lastValidCoords_;
+        snap.valid      = false;
+        snap.usedCached = hasLastValid_;
+        outCoords       = lastValidCoords_;
+        if (outDebug) {
+            *outDebug = snap;
+        }
         return false;
     }
 
-    if (!IsValidCoord(current.x) || !IsValidCoord(current.y) || !IsValidCoord(current.z)) {
-        outCoords = lastValidCoords;
-        return false;
-    }
+    lastValidCoords_ = current;
+    lastValidOwner_  = owner;
+    hasLastValid_    = true;
 
-    outCoords = current;
-    lastValidCoords = current;
-    hasLastValid = true;
+    snap.coords     = current;
+    snap.valid      = true;
+    snap.usedCached = false;
+    outCoords       = current;
+
+    if (outDebug) {
+        *outDebug = snap;
+    }
     return true;
 }
+
+void CoordsReader::ResetCache() {
+    lastValidCoords_ = Vec3{};
+    lastValidOwner_  = 0;
+    hasLastValid_    = false;
+}
+
+} // namespace splatoon_wups
