@@ -1,6 +1,6 @@
 #include "coords_reader.hpp"
 
-#include <coreinit/memory.h>
+#include <coreinit/debug.h>
 
 namespace splatoon_wups {
 
