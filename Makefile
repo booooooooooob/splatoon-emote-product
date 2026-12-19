@@ -1,80 +1,129 @@
-ifneq ($(strip $(DEVKITPPC)),)
-export PATH := $(DEVKITPPC)/bin:$(PATH)
+#-------------------------------------------------------------------------------
+.SUFFIXES:
+#-------------------------------------------------------------------------------
+
+ifeq ($(strip $(DEVKITPRO)),)
+$(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitpro")
 endif
 
-DEVKITPRO   ?= /opt/devkitpro
-WUT_ROOT    ?= $(DEVKITPRO)/wut
-WUPS_ROOT   ?= $(DEVKITPRO)/wups
-WUMS_ROOT   ?= $(DEVKITPRO)/wums
+TOPDIR ?= $(CURDIR)
 
-TARGET      := splatoon_coords_reader
-BUILD       := build
-SOURCES     := src
-INCLUDES    := include src $(WUT_ROOT)/include $(WUPS_ROOT)/include $(WUMS_ROOT)/include
+include $(DEVKITPRO)/wups/share/wups_rules
 
-PROJ_TITLE  := SplatoonCoordsReader
-PROJ_AUTHOR := LocalDev
-PROJ_DESC   := ReadCoords verification plugin for Splatoon JPN
+WUPS_ROOT ?= $(DEVKITPRO)/wups
+WUT_ROOT  := $(DEVKITPRO)/wut
+WUMS_ROOT := $(DEVKITPRO)/wums
 
-CC          := powerpc-eabi-gcc
-CXX         := powerpc-eabi-g++
-ELF2RPL     ?= $(DEVKITPRO)/tools/bin/elf2rpl
+#-------------------------------------------------------------------------------
+# TARGET is the name of the output
+# BUILD is the directory where object files & intermediate files will be placed
+# SOURCES is a list of directories containing source code
+# DATA is a list of directories containing data files
+# INCLUDES is a list of directories containing header files
+#-------------------------------------------------------------------------------
+TARGET		:=	silverlight_lhold
+BUILD		:=	build
+SOURCES		:=	src
+DATA		:=	data
+INCLUDES	:=	src
 
-WUT_SPECS   := $(WUT_ROOT)/share/wut.specs
-WUPS_SPECS  := $(WUPS_ROOT)/share/wups.specs
+#-------------------------------------------------------------------------------
+# options for code generation
+#-------------------------------------------------------------------------------
+CFLAGS	:=	-g -Wall -O2 -ffunction-sections \
+			$(MACHDEP)
 
-MACHDEP     := -mcpu=750 -meabi -mhard-float
+CFLAGS	+=	$(INCLUDE) -D__WIIU__ -D__WUT__ -D__WUPS__
 
-# 通知ライブラリ（環境に合わせて -lnotifications 等を調整）
-NOTIF_LIBS  := -lnotifications
-LIBS        := -lwups $(NOTIF_LIBS) -lwut
+CXXFLAGS	:=	$(CFLAGS) -std=gnu++17
 
-SPECS_FLAGS := $(if $(wildcard $(WUT_SPECS)),-specs=$(WUT_SPECS),) \
-               $(if $(wildcard $(WUPS_SPECS)),-specs=$(WUPS_SPECS),)
+ASFLAGS	:=	-g $(ARCH)
+LDFLAGS	=	-g $(ARCH) $(RPXSPECS) -Wl,-Map,$(notdir $*.map) $(WUPSSPECS)
 
-CFLAGS      := $(MACHDEP) -O2 -Wall -Wextra -fno-exceptions -fno-rtti \
-               -D__WIIU__ -D__WUT__ $(addprefix -I,$(INCLUDES))
-CXXFLAGS    := $(CFLAGS) -std=c++17
-LDFLAGS     := $(MACHDEP) $(SPECS_FLAGS) -Wl,--emit-relocs \
-               -L$(WUT_ROOT)/lib -L$(WUPS_ROOT)/lib -L$(WUMS_ROOT)/lib
+ifeq ($(DEBUG),1)
+CXXFLAGS += -DDEBUG -g
+CFLAGS += -DDEBUG -g
+endif
 
-CFILES      := $(wildcard $(SOURCES)/*.c)
-CPPFILES    := $(wildcard $(SOURCES)/*.cpp)
-OBJS        := $(patsubst $(SOURCES)/%.c,$(BUILD)/%.o,$(CFILES)) \
-               $(patsubst $(SOURCES)/%.cpp,$(BUILD)/%.o,$(CPPFILES))
+ifeq ($(DEBUG),VERBOSE)
+CXXFLAGS += -DDEBUG -DVERBOSE_DEBUG -g
+CFLAGS += -DDEBUG -DVERBOSE_DEBUG -g
+endif
 
-ELF         := $(BUILD)/$(TARGET).elf
-RPL         := $(BUILD)/$(TARGET).rpl
-WPS         := $(BUILD)/$(TARGET).wps
+LIBS	:=	-lnotifications -lwups -lwut
 
-.PHONY: all clean check-env
+#-------------------------------------------------------------------------------
+# list of directories containing libraries, this must be the top level
+# containing include and lib
+#-------------------------------------------------------------------------------
+LIBDIRS	:=	$(PORTLIBS) $(WUPS_ROOT) $(WUT_ROOT) $(WUMS_ROOT)
 
-all: $(WPS)
+#-------------------------------------------------------------------------------
+# no real need to edit anything past this point unless you need to add additional
+# rules for different file extensions
+#-------------------------------------------------------------------------------
+ifneq ($(BUILD),$(notdir $(CURDIR)))
+#-------------------------------------------------------------------------------
 
-$(WPS): $(RPL)
-	@mkdir -p $(dir $@)
-	@cp $< $@
-	@python3 -c 'import sys; p=sys.argv[1]; data=bytearray(open(p,"rb").read()); data[8:10]=b"PL"; open(p,"wb").write(data)' $@
+export OUTPUT	:=	$(CURDIR)/$(TARGET)
+export TOPDIR	:=	$(CURDIR)
 
-$(RPL): $(ELF)
-	@mkdir -p $(dir $@)
-	$(ELF2RPL) $< $@
+export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
+			$(foreach dir,$(DATA),$(CURDIR)/$(dir))
 
-$(ELF): $(OBJS)
-	@mkdir -p $(dir $@)
-	$(CXX) $(OBJS) $(LDFLAGS) $(LIBS) -o $@
+export DEPSDIR	:=	$(CURDIR)/$(BUILD)
 
-$(BUILD)/%.o: $(SOURCES)/%.cpp
-	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
+CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
+SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
+BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 
-$(BUILD)/%.o: $(SOURCES)/%.c
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -c $< -o $@
+#-------------------------------------------------------------------------------
+# use CXX for linking C++ projects, CC for standard C
+#-------------------------------------------------------------------------------
+ifeq ($(strip $(CPPFILES)),)
+#-------------------------------------------------------------------------------
+	export LD	:=	$(CC)
+#-------------------------------------------------------------------------------
+else
+#-------------------------------------------------------------------------------
+	export LD	:=	$(CXX)
+#-------------------------------------------------------------------------------
+endif
+#-------------------------------------------------------------------------------
 
-check-env:
-	@ls -la "$(WUT_SPECS)" "$(WUPS_SPECS)" "$(ELF2RPL)" 2>/dev/null || true
-	@find "$(DEVKITPRO)" -maxdepth 4 \( -name '*wups*rules*' -o -name '*.specs' -o -name '*.ld' \) 2>/dev/null || true
+export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
+export OFILES_SRC	:=	$(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
+export OFILES 	:=	$(OFILES_BIN) $(OFILES_SRC)
+export HFILES_BIN	:=	$(addsuffix .h,$(subst .,_,$(BINFILES)))
 
+export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
+			$(foreach dir,$(LIBDIRS),-I$(dir)/include) \
+			-I$(CURDIR)/$(BUILD)
+
+export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+
+.PHONY: $(BUILD) clean all
+
+#-------------------------------------------------------------------------------
+all: $(BUILD)
+
+$(BUILD):
+	@[ -d $@ ] || mkdir -p $@
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+
+#-------------------------------------------------------------------------------
 clean:
-	rm -rf $(BUILD)
+	@echo clean ...
+	@rm -rf $(BUILD) $(TARGET).wps $(TARGET).elf
+
+#-------------------------------------------------------------------------------
+else
+
+-include $(DEPENDS)
+
+#-------------------------------------------------------------------------------
+$(OUTPUT).wps	:	$(OUTPUT).elf
+$(OUTPUT).elf	:	$(OFILES)
+
+endif
