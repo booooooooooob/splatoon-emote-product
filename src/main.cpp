@@ -1,6 +1,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <coreinit/fastmutex.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
 #include <coreinit/title.h>
@@ -20,11 +21,26 @@ constexpr uint32_t kMonitorStackSize = 16U * 1024U;
 
 alignas(8) uint8_t sMonitorStack[kMonitorStackSize];
 OSThread sMonitorThread;
+OSFastMutex sTitleMutex;
 std::atomic<bool> sMonitorRunning{false};
 std::atomic<bool> sMonitorJoined{true};
 std::atomic<bool> sUdpReady{false};
-std::atomic<uint64_t> sLastTitleId{0};
+uint64_t sLastTitleId = 0;
 std::atomic<uint32_t> sVpadCalls{0};
+
+uint64_t ExchangeLastTitleId(uint64_t newTitleId) {
+    OSFastMutexLock(&sTitleMutex);
+    const uint64_t prev = sLastTitleId;
+    sLastTitleId = newTitleId;
+    OSFastMutexUnlock(&sTitleMutex);
+    return prev;
+}
+
+void StoreLastTitleId(uint64_t newTitleId) {
+    OSFastMutexLock(&sTitleMutex);
+    sLastTitleId = newTitleId;
+    OSFastMutexUnlock(&sTitleMutex);
+}
 
 int32_t TitleMonitorEntry(int32_t argc, void *argv) {
     (void)argc;
@@ -33,7 +49,7 @@ int32_t TitleMonitorEntry(int32_t argc, void *argv) {
     uint32_t ticks = 0;
     while (sMonitorRunning.load(std::memory_order_acquire)) {
         const uint64_t titleId = OSGetTitleID();
-        const uint64_t prevTitleId = sLastTitleId.exchange(titleId, std::memory_order_acq_rel);
+        const uint64_t prevTitleId = ExchangeLastTitleId(titleId);
 
         if (titleId != prevTitleId) {
             sVpadCalls.store(0, std::memory_order_release);
@@ -103,6 +119,7 @@ void StopMonitorThread() {
 } // namespace
 
 INITIALIZE_PLUGIN() {
+    OSFastMutexInit(&sTitleMutex, nullptr);
     const bool udpOk = WHBLogUdpInit();
     sUdpReady.store(udpOk, std::memory_order_release);
     WHBLogPrintf("[silverlight_lhold] INITIALIZE_PLUGIN udp=%d", udpOk ? 1 : 0);
@@ -119,7 +136,7 @@ DEINITIALIZE_PLUGIN() {
 
 ON_APPLICATION_START() {
     const uint64_t titleId = OSGetTitleID();
-    sLastTitleId.store(titleId, std::memory_order_release);
+    StoreLastTitleId(titleId);
     sVpadCalls.store(0, std::memory_order_release);
     WHBLogPrintf("[silverlight_lhold] ON_APPLICATION_START title=0x%016llx match=%d",
                  static_cast<unsigned long long>(titleId),
@@ -127,7 +144,7 @@ ON_APPLICATION_START() {
 }
 
 ON_APPLICATION_ENDS() {
-    const uint64_t prev = sLastTitleId.exchange(0, std::memory_order_acq_rel);
+    const uint64_t prev = ExchangeLastTitleId(0);
     sVpadCalls.store(0, std::memory_order_release);
     WHBLogPrintf("[silverlight_lhold] ON_APPLICATION_ENDS prev=0x%016llx",
                  static_cast<unsigned long long>(prev));
@@ -138,7 +155,7 @@ DECL_FUNCTION(int32_t, VPADRead, int32_t chan, void *buffers, uint32_t count, in
     const uint64_t titleId = OSGetTitleID();
     const uint32_t callIndex = sVpadCalls.fetch_add(1, std::memory_order_acq_rel);
 
-    const uint64_t prevTitleId = sLastTitleId.exchange(titleId, std::memory_order_acq_rel);
+    const uint64_t prevTitleId = ExchangeLastTitleId(titleId);
     if (titleId != prevTitleId) {
         WHBLogPrintf("[silverlight_lhold] TITLE_CHANGED(VPAD) title=0x%016llx match=%d ret=%d",
                      static_cast<unsigned long long>(titleId),
