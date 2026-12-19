@@ -1,8 +1,8 @@
 #include <cstdint>
+#include <coreinit/title.h>
 #include <whb/log.h>
 #include <whb/log_udp.h>
 #include <wups.h>
-#include <coreinit/title.h>
 
 WUPS_PLUGIN_NAME("Silverlight L-Hold");
 WUPS_PLUGIN_DESCRIPTION("UDP log isolation build");
@@ -58,7 +58,7 @@ DECL_FUNCTION(int32_t, VPADRead, int32_t chan, void *buffers, uint32_t count, in
                      (titleId == kSplatoonJpnTitleId) ? 1 : 0);
     }
 
-    if ((sVpadCalls % 600U) == 0U) {
+    if ((sVpadCalls % 120U) == 0U) {
         WHBLogPrintf("[silverlight_lhold] VPADRead chan=%d ret=%d calls=%u title=0x%016llx",
                      chan, ret, sVpadCalls, static_cast<unsigned long long>(titleId));
     }
