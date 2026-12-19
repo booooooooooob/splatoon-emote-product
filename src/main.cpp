@@ -92,7 +92,7 @@ void SampleCoordsIfSplatoon(uint64_t titleId, uint32_t callIndex) {
     }
 
     splatoon_wups::Vec3 coords{};
-    splatoon_wups::CoordsReader::DebugSnapshot snap{};
+    splatoon_wups::DebugSnapshot snap{};
 
     OSFastMutex_Lock(&sStateMutex);
     const bool ok = sCoordsReader.ReadCoords(coords, &snap);
