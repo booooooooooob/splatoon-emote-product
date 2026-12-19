@@ -21,6 +21,7 @@ jobs:
 
       - name: Build plugin (.wps) inside container
         run: |
+          set -euo pipefail
           mkdir -p dist
           docker run --rm \
             -v "$PWD:/work" \
