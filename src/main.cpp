@@ -19,8 +19,6 @@ WUPS_PLUGIN_VERSION("0.1.11");
 WUPS_PLUGIN_AUTHOR("LocalDev");
 WUPS_PLUGIN_LICENSE("GPL");
 
-WUPS_USE_WUT_SOCKETS();
-
 namespace {
 constexpr uint64_t kSplatoonJpnTitleId = 0x0005000010162b00ULL;
 constexpr uint32_t kMonitorStackSize = 16U * 1024U;
